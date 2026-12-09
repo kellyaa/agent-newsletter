@@ -767,8 +767,17 @@ def delete_meta(conn: sqlite3.Connection, key: str) -> None:
 
 
 def delete_items_first_seen_on(conn: sqlite3.Connection, date: str) -> int:
-    """Delete every item first fetched on ``date``; returns rows deleted."""
-    cur = conn.execute("DELETE FROM items WHERE first_seen_date = ?", (date,))
+    """Delete every item first fetched on ``date``; returns rows deleted.
+
+    A row another day's issue published (``published_date`` set and not
+    ``date``) is kept: deleting it would drop that issue's seal, so a refetch
+    could bring the paper back as new and into a second issue.
+    """
+    cur = conn.execute(
+        "DELETE FROM items WHERE first_seen_date = ? "
+        "AND (published_date IS NULL OR published_date = ?)",
+        (date, date),
+    )
     conn.commit()
     return cur.rowcount or 0
 
@@ -777,16 +786,19 @@ def reset_processed_items_for(conn: sqlite3.Connection, date: str) -> int:
     """Send ``date``'s featured/appendix/published items back to ``candidate``.
 
     Clears score/tags/why/published_date so rank and write re-run from
-    scratch. ``new`` and ``dropped`` rows are left alone. Matches on
-    first_seen_date (not last_seen_date, which fetch bumps for re-surfaced
-    older items, #321) or published_date (multi-day pool papers first seen
-    earlier that won a slot on ``date``, #326). Returns rows reset.
+    scratch. ``new`` and ``dropped`` rows are left alone. A row sealed with a
+    published_date matches only on it (multi-day pool papers first seen
+    earlier that won a slot on ``date``, #326), so re-running an earlier day
+    never unseals a paper a later issue published. A row with no
+    published_date (in flight, or sealed before the column existed) matches
+    on first_seen_date (not last_seen_date, which fetch bumps for re-surfaced
+    older items, #321). Returns rows reset.
     """
     cur = conn.execute(
         f"UPDATE items SET status = '{Status.CANDIDATE}', score = NULL, tags = NULL, "
         "why = NULL, published_date = NULL "
         f"WHERE status IN ('{Status.FEATURED}', '{Status.APPENDIX}', '{Status.PUBLISHED}') "
-        "AND (first_seen_date = ? OR published_date = ?)",
+        "AND (published_date = ? OR (published_date IS NULL AND first_seen_date = ?))",
         (date, date),
     )
     conn.commit()
