@@ -17,6 +17,7 @@ from models import MetaKey, Status
 RESET_DAY_PY = Path(__file__).resolve().parents[1] / "scripts" / "reset_day.py"
 DAY = "2026-10-22"
 PREV = "2026-10-21"
+LATER = "2026-10-25"
 
 
 @pytest.fixture
@@ -69,6 +70,16 @@ def test_delete_items_first_seen_on(conn):
     assert db_mod.delete_items_first_seen_on(conn, DAY) == 0
 
 
+def test_delete_items_first_seen_on_keeps_rows_a_later_issue_published(conn):
+    # A pool paper first seen on DAY that a later issue published keeps its
+    # seal through a refetch of DAY; DAY's own published row still goes.
+    _add(conn, "later", Status.PUBLISHED, published_date=LATER)
+    _add(conn, "same", Status.PUBLISHED, published_date=DAY)
+    assert db_mod.delete_items_first_seen_on(conn, DAY) == 1
+    ids = [r[0] for r in conn.execute("SELECT id FROM items")]
+    assert ids == ["later"]
+
+
 def test_reset_processed_items_for_resets_processed_rows(conn):
     _add(conn, "f", Status.FEATURED)
     _add(conn, "a", Status.APPENDIX)
@@ -94,6 +105,21 @@ def test_reset_processed_items_for_matches_published_date(conn):
     assert db_mod.reset_processed_items_for(conn, DAY) == 1
     assert _row(conn, "pool")["status"] == Status.CANDIDATE
     assert tuple(_row(conn, "old")) == (Status.PUBLISHED, 9, "x", "w", PREV)
+
+
+def test_reset_processed_items_for_keeps_rows_a_later_issue_published(conn):
+    # Pool paper first seen on DAY, published in a later issue: re-running DAY
+    # must not unseal it, or it can reach a second issue.
+    _add(conn, "later", Status.PUBLISHED, published_date=LATER)
+    assert db_mod.reset_processed_items_for(conn, DAY) == 0
+    assert tuple(_row(conn, "later")) == (Status.PUBLISHED, 9, "x", "w", LATER)
+
+
+def test_reset_processed_items_for_matches_undated_published_on_first_seen(conn):
+    # A row sealed before published_date existed has no date to match on.
+    _add(conn, "legacy", Status.PUBLISHED)
+    assert db_mod.reset_processed_items_for(conn, DAY) == 1
+    assert _row(conn, "legacy")["status"] == Status.CANDIDATE
 
 
 def test_delete_run(conn):
