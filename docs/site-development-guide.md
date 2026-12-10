@@ -178,7 +178,7 @@ The page sets a strict Content-Security-Policy in `BaseLayout.astro` (`default-s
 
 ## 7. Testing
 
-The suite uses Node's built-in test runner (`node --test`, with `--experimental-strip-types` so `.ts` tests run directly), not Vitest or Jest. The `pnpm test` script also prints coverage.
+The suite uses Node's built-in test runner (`node --test`, with `--experimental-strip-types` so `.ts` tests run directly), not Vitest or Jest. The `pnpm test` script also prints coverage and fails when lines, branches or functions drop below the repository gate (the number in `pyproject.toml`).
 
 ```bash
 pnpm --prefix site test                                  # all

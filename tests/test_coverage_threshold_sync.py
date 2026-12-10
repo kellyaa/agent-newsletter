@@ -26,6 +26,16 @@ def test_thresholds_file_mirrors_pyproject_gate():
     assert data["total"] == _enforced_gate()
 
 
+def test_site_tests_enforce_the_same_gate():
+    # Node only prints coverage unless a minimum is passed per metric.
+    pkg = json.loads((REPO_ROOT / "site" / "package.json").read_text())
+    flags = dict(
+        re.findall(r"--test-coverage-(lines|branches|functions)=(\d+)", pkg["scripts"]["test"])
+    )
+    gate = str(_enforced_gate())
+    assert flags == {"lines": gate, "branches": gate, "functions": gate}
+
+
 def test_agent_docs_quote_the_enforced_gate():
     gate = _enforced_gate()
     for name in ("AGENTS.md", "CLAUDE.md"):

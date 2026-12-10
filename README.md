@@ -213,7 +213,7 @@ To uninstall the schedulers:
 
 Python tests: `uv run --extra test pytest`
 
-Site tests (Node.js 22.6+): `cd site && pnpm test`
+Site tests (Node.js 22.8+): `cd site && pnpm test`
 
 ## Forking to run your own instance
 

@@ -7,7 +7,7 @@
     "dev": "astro dev",
     "start": "astro dev",
     "build": "astro build && pagefind --site dist",
-    "test": "node --experimental-strip-types --test --experimental-test-coverage",
+    "test": "node --experimental-strip-types --test --experimental-test-coverage --test-coverage-lines=95 --test-coverage-branches=95 --test-coverage-functions=95",
     "preview": "astro preview",
     "astro": "astro"
   },
