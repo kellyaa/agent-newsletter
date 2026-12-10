@@ -244,9 +244,9 @@ Every 2-4 weeks, review your edition's scoring:
 
 ```bash
 # Inspect the last 5 days of ranked items
-sqlite3 .worktrees/content/state.db \
+sqlite3 .worktrees/content/editions/agents/state.db \
   "SELECT title, score, section FROM items \
-   WHERE status IN ('featured', 'appendix') \
+   WHERE status = 'published' \
    AND published_date > date('now', '-5 days') \
    ORDER BY score DESC LIMIT 30;"
 ```

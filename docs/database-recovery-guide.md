@@ -8,7 +8,7 @@ Run these checks first:
 
 ```bash
 EDITION=agents
-DB="editions/$EDITION/state.db"
+DB=".worktrees/content/editions/$EDITION/state.db"
 
 # 1. Can SQLite open it?
 sqlite3 "$DB" "SELECT 1;" > /dev/null && echo "✓ Database opens" || echo "✗ Corrupt: open failed"
@@ -17,11 +17,7 @@ sqlite3 "$DB" "SELECT 1;" > /dev/null && echo "✓ Database opens" || echo "✗ 
 sqlite3 "$DB" "SELECT COUNT(*) as items_count FROM items;" && echo "✓ items table OK" || echo "✗ Corrupt: items table"
 sqlite3 "$DB" "SELECT COUNT(*) as runs_count FROM runs;" && echo "✓ runs table OK" || echo "✗ Corrupt: runs table"
 
-# 3. Check for orphaned rows (items without matching runs)
-ORPHANED=$(sqlite3 "$DB" "SELECT COUNT(*) FROM items WHERE published_at NOT IN (SELECT date FROM runs);")
-echo "Orphaned items (not in any published run): $ORPHANED"
-
-# 4. Verify schema matches expectations
+# 3. Verify schema matches expectations
 sqlite3 "$DB" ".schema items" | grep -q "PRIMARY KEY" && echo "✓ Schema looks OK" || echo "⚠ Schema may be incomplete"
 ```
 
@@ -53,15 +49,15 @@ ps aux | grep -E "run.sh|fetch.py|rank.py|write.py" | grep -v grep
 pkill -f "/path/to/repo/run.sh"
 
 # 3. Check file permissions
-ls -l editions/agents/state.db
+ls -l .worktrees/content/editions/agents/state.db
 # Should be readable/writable by your user. Fix with:
-chmod 644 editions/agents/state.db
+chmod 644 .worktrees/content/editions/agents/state.db
 
 # 4. Check disk space
 df -h editions/
 
 # 5. Verify the file is not corrupted after the crash
-sqlite3 editions/agents/state.db "PRAGMA integrity_check;" | head -5
+sqlite3 .worktrees/content/editions/agents/state.db "PRAGMA integrity_check;" | head -5
 ```
 
 ### Scenario 2: "database corruption detected" or PRAGMA integrity_check Fails
@@ -70,7 +66,7 @@ sqlite3 editions/agents/state.db "PRAGMA integrity_check;" | head -5
 ```
 sqlite3: Error: database corruption detected
 # or after running:
-sqlite3 editions/agents/state.db "PRAGMA integrity_check;"
+sqlite3 .worktrees/content/editions/agents/state.db "PRAGMA integrity_check;"
 # Output: ✗ (rows after header should be all-OK, not error lines)
 ```
 
@@ -79,7 +75,7 @@ sqlite3 editions/agents/state.db "PRAGMA integrity_check;"
 **Step 1: Backup the corrupted file**
 ```bash
 EDITION=agents
-DB="editions/$EDITION/state.db"
+DB=".worktrees/content/editions/$EDITION/state.db"
 cp "$DB" "$DB.corrupt.$(date +%Y%m%d-%H%M%S).backup"
 ```
 
@@ -108,14 +104,14 @@ Restore from git history (state.db is on the `content` branch):
 
 ```bash
 # List the last 3 commits that touched state.db
-git log --oneline -- "editions/$EDITION/state.db" | head -3
+git -C .worktrees/content log --oneline -- "editions/$EDITION/state.db" | head -3
 
 # Restore from a known-good commit (e.g., 5 days ago)
-git show HEAD~10:editions/$EDITION/state.db > /tmp/state_good.db
+git -C .worktrees/content show HEAD~10:editions/$EDITION/state.db > /tmp/state_good.db
 sqlite3 /tmp/state_good.db "PRAGMA integrity_check;" | head -1
 
 # If OK, use it (you'll lose runs and items added since that commit)
-mv /tmp/state_good.db "editions/$EDITION/state.db"
+mv /tmp/state_good.db ".worktrees/content/editions/$EDITION/state.db"
 ```
 
 **Step 5: Re-initialize if necessary**
@@ -123,17 +119,17 @@ mv /tmp/state_good.db "editions/$EDITION/state.db"
 If state.db is beyond repair and you don't have a good backup, reinitialize and accept data loss:
 
 ```bash
-# Run from the content worktree (CONTENT_ROOT). Move the broken DB aside first:
+# Run from the repo root. Move the broken DB aside first:
 # init_db only creates missing tables and columns, it does not replace a file.
-mv "editions/$EDITION/state.db" "editions/$EDITION/state.db.broken"
+mv "$DB" "$DB.broken"
 
 # Create a fresh, fully migrated DB (scripts/ is not a package, so put it on sys.path)
-EDITION="$EDITION" CONTENT_ROOT="$PWD" uv run --project "$REPO_ROOT" python -c "
-import sys; sys.path.insert(0, '$REPO_ROOT/scripts')
+EDITION="$EDITION" CONTENT_ROOT="$PWD/.worktrees/content" uv run python -c "
+import sys; sys.path.insert(0, 'scripts')
 import db; db.init_db(); print('Fresh database created at', db.db_path())"
 ```
 
-`$REPO_ROOT` is your code checkout (the directory with `run.sh`). `db.init_db()` resolves the path from `$EDITION` and `$CONTENT_ROOT`; set `CONTENT_ROOT` explicitly, because when it is unset the DB is created under the code checkout, not the current directory.
+`db.init_db()` resolves the path from `$EDITION` and `$CONTENT_ROOT`. Set `CONTENT_ROOT` to the content worktree, because when it is unset the DB is created under the code checkout.
 
 ---
 
@@ -150,20 +146,15 @@ OperationalError: no such column: ...
 
 **Recovery:**
 
-The pipeline automatically runs schema migrations on `init_db()`. Force a migration:
+Migrations run in `db.init_db()`, which the pipeline stages call. To migrate without running a stage (and without `--force`, which resets today's state):
 
 ```bash
-# Method 1: Run a pipeline stage with a fresh edge; it will auto-migrate
-# (Safest: this goes through the normal init_db path)
-EDITION=agents ./run.sh --force --edition agents
-
-# Method 2: Manual migration (if you know the exact ALTER needed)
-sqlite3 "editions/agents/state.db" << 'SQL'
-ALTER TABLE runs ADD COLUMN cost_usd REAL;
-SQL
+EDITION=agents CONTENT_ROOT="$PWD/.worktrees/content" uv run python -c "
+import sys; sys.path.insert(0, 'scripts')
+import db; db.init_db()"
 
 # Verify the column now exists
-sqlite3 "editions/agents/state.db" ".schema runs" | grep cost_usd
+sqlite3 .worktrees/content/editions/agents/state.db ".schema runs" | grep cost_usd
 ```
 
 ---
@@ -179,7 +170,7 @@ sqlite3 "editions/agents/state.db" ".schema runs" | grep cost_usd
 
 ```bash
 EDITION=agents
-DB="editions/$EDITION/state.db"
+DB=".worktrees/content/editions/$EDITION/state.db"
 
 # Find duplicates by canonical URL
 sqlite3 "$DB" << 'SQL'
@@ -189,31 +180,9 @@ GROUP BY canonical_url
 HAVING count > 1
 LIMIT 10;
 SQL
-
-# Find items in an issue that aren't in the DB
-sqlite3 "$DB" << 'SQL'
-SELECT id, title, status
-FROM items
-WHERE status != 'published' AND published_at >= date('now', '-1 day')
-ORDER BY published_at DESC;
-SQL
 ```
 
-**Fix:**
-
-If a duplicate exists with different scores, keep the higher-scored one:
-
-```bash
-# Manually delete the lower-scored duplicate
-sqlite3 "$DB" << 'SQL'
-DELETE FROM items
-WHERE canonical_url = 'https://example.com/article'
-  AND id = 'the_id_of_the_lower_scored_one'
-  AND score < 7;
-SQL
-```
-
-If missing items are from old issues (not affecting current runs), this is safe data loss.
+An item's `id` is the SHA-256 of its `canonical_url`, so this query returns rows only if the URL rules in `scripts/urls.py` changed after the older row was stored. Such duplicates are harmless to leave in place.
 
 ---
 
@@ -221,39 +190,21 @@ If missing items are from old issues (not affecting current runs), this is safe 
 
 **Symptoms:**
 ```bash
-sqlite3 editions/agents/state.db "SELECT * FROM run_attempts ORDER BY start_time DESC LIMIT 1;"
-# Shows outcome='started' with NULL end_time from hours ago
+sqlite3 .worktrees/content/editions/agents/state.db \
+  "SELECT * FROM run_attempts ORDER BY date DESC, attempt DESC LIMIT 1;"
+# Shows outcome='started' with NULL finished_at from hours ago
 ```
 
-**Cause:** The `run.sh` crashed or was killed mid-pipeline, and `run_attempt.py` never finished recording the final state.
+**Cause:** The run crashed or was killed mid-pipeline, so `run_attempt.py` never recorded the final state.
 
-**Recovery:**
+**Recovery:** No database edit is needed. Nothing reads a stale row as success: `run.sh --failed` re-runs an edition whose latest attempt today is `failed` or `started`.
 
 ```bash
-# 1. Check if any pipeline process is still running
+# 1. Check that no pipeline process is still running (kill it if it is hung)
 ps aux | grep -E "run.sh|fetch.py|rank.py|write.py" | grep -v grep
 
-# 2. If processes are running, check their start times (against the run_attempt record)
-# If they're very old (>30 min), kill them:
-pkill -f "/path/to/repo/run.sh"
-
-# 3. Manually update the run_attempt to mark it as failed:
-EDITION=agents
-DB="editions/$EDITION/state.db"
-
-sqlite3 "$DB" << 'SQL'
-UPDATE run_attempts
-SET 
-  outcome = 'failed',
-  failed_stage = 'unknown (crash)',
-  end_time = datetime('now')
-WHERE outcome = 'started' AND end_time IS NULL
-ORDER BY start_time DESC
-LIMIT 1;
-SQL
-
-# 4. Re-run the pipeline to try again
-./run.sh --edition "$EDITION"
+# 2. Re-run
+./run.sh --edition agents
 ```
 
 ---
@@ -262,36 +213,19 @@ SQL
 
 **Symptoms:**
 - `papers_expired_unjudged` in the `runs` table is NULL or seems wrong
-- Items show `status='expired_unjudged'` but aren't counted
 
-**Cause:** Schema mismatch or prefilter didn't write the counter.
-
-**Diagnosis & Fix:**
+**Diagnosis:**
 
 ```bash
 EDITION=agents
-DB="editions/$EDITION/state.db"
+DB=".worktrees/content/editions/$EDITION/state.db"
 
-# 1. Check how many items have this status
-sqlite3 "$DB" "SELECT COUNT(*) FROM items WHERE status = 'expired_unjudged';"
-
-# 2. Check the latest runs record
-sqlite3 "$DB" "SELECT date, papers_expired_unjudged FROM runs ORDER BY date DESC LIMIT 5;"
-
-# 3. If the column is missing, add it:
-sqlite3 "$DB" "ALTER TABLE runs ADD COLUMN papers_expired_unjudged INTEGER;"
-
-# 4. Recompute from items (advisory only; historical runs remain NULL):
-sqlite3 "$DB" << 'SQL'
-UPDATE runs
-SET papers_expired_unjudged = (
-  SELECT COUNT(*) FROM items 
-  WHERE status = 'expired_unjudged' 
-  AND published_date = runs.date
-)
-WHERE papers_expired_unjudged IS NULL;
-SQL
+# The per-day counter prefilter staged, next to the copy publish put on runs
+sqlite3 "$DB" "SELECT s.date, s.papers_expired_unjudged, r.papers_expired_unjudged
+  FROM run_stage_stats s LEFT JOIN runs r USING (date) ORDER BY s.date DESC LIMIT 5;"
 ```
+
+The `runs` value is NULL for rows written before the column existed. It cannot be recomputed from `items`, which does not record the day a paper expired, so do not backfill it.
 
 ---
 
@@ -304,7 +238,7 @@ Add to your monitoring/cron:
 ```bash
 #!/bin/bash
 EDITION=agents
-DB="editions/$EDITION/state.db"
+DB=".worktrees/content/editions/$EDITION/state.db"
 
 # Weekly integrity check
 if ! sqlite3 "$DB" "PRAGMA integrity_check;" | grep -q "^ok$"; then
@@ -312,14 +246,8 @@ if ! sqlite3 "$DB" "PRAGMA integrity_check;" | grep -q "^ok$"; then
   exit 1
 fi
 
-# Check for orphaned rows
-ORPHANED=$(sqlite3 "$DB" "SELECT COUNT(*) FROM items WHERE published_at NOT IN (SELECT date FROM runs);")
-if [ "$ORPHANED" -gt 0 ]; then
-  echo "WARNING: $ORPHANED orphaned items in database"
-fi
-
 # Check for stuck runs
-STUCK=$(sqlite3 "$DB" "SELECT COUNT(*) FROM run_attempts WHERE outcome = 'started' AND end_time IS NULL AND start_time < datetime('now', '-2 hours');")
+STUCK=$(sqlite3 "$DB" "SELECT COUNT(*) FROM run_attempts WHERE outcome = 'started' AND datetime(started_at) < datetime('now', '-2 hours');")
 if [ "$STUCK" -gt 0 ]; then
   echo "WARNING: $STUCK stuck run_attempts (started >2h ago, never finished)"
 fi
@@ -331,11 +259,11 @@ Since `state.db` is on the `content` branch (tracked in git), backups happen via
 
 ```bash
 # Manual backup
-cp editions/agents/state.db editions/agents/state.db.backup.$(date +%Y%m%d)
+cp .worktrees/content/editions/agents/state.db .worktrees/content/editions/agents/state.db.backup.$(date +%Y%m%d)
 
 # Or tag the current commit
-git tag -a backup-agents-$(date +%Y%m%d) -m "state.db backup before major change"
-git push origin --tags
+git -C .worktrees/content tag -a backup-agents-$(date +%Y%m%d) -m "state.db backup before major change"
+git -C .worktrees/content push origin --tags
 ```
 
 Restore from tag:
@@ -345,7 +273,7 @@ git show backup-agents-20261103:editions/agents/state.db > /tmp/restore.db
 # Verify integrity
 sqlite3 /tmp/restore.db "PRAGMA integrity_check;"
 # Use it
-cp /tmp/restore.db editions/agents/state.db
+cp /tmp/restore.db .worktrees/content/editions/agents/state.db
 ```
 
 ---
@@ -365,14 +293,14 @@ But you keep:
 
 ```bash
 EDITION=agents
-DB="editions/$EDITION/state.db"
+DB=".worktrees/content/editions/$EDITION/state.db"
 
 # Backup the corrupted file
 cp "$DB" "$DB.corrupted"
 
 # Remove and reinitialize
 rm "$DB"
-EDITION="$EDITION" CONTENT_ROOT="$PWD" uv run --project "$REPO_ROOT" python -c "import sys; sys.path.insert(0, '$REPO_ROOT/scripts'); import db; db.init_db()"
+EDITION="$EDITION" CONTENT_ROOT="$PWD/.worktrees/content" uv run python -c "import sys; sys.path.insert(0, 'scripts'); import db; db.init_db()"
 
 # Run a fresh pipeline
 ./run.sh --edition "$EDITION" --refetch

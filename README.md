@@ -269,13 +269,13 @@ Read [SPEC.md](./SPEC.md) for the full design rationale: the section-aware rubri
 The repo uses two long-lived branches, split by *authorship*:
 
 - **`main`** — human-authored code: scripts, tests, prompts, site scaffold, deploy config, `pyproject.toml`. This is where PRs land and where code changes are reviewed. Generated deploy artifacts are gitignored on this branch.
-- **`content`** — an *orphan branch* (no shared history with `main`) that holds machine-authored deploy artifacts: `state.db` and `site/src/content/issues/*.md`. `run.sh` writes here via a worktree at `.worktrees/content` and pushes on every daily run.
+- **`content`**: an *orphan branch* (no shared history with `main`) that holds machine-authored deploy artifacts: `editions/<slug>/state.db` and `editions/<slug>/issues/*.md`. `run.sh` writes here via a worktree at `.worktrees/content` and pushes on every daily run.
 
 The two branches never merge. This keeps `main`'s history readable (no daily automated commits obscuring code changes) and cleanly separates "what humans decided to change" from "what the pipeline produced." The pattern is the same one GitHub Pages uses for its `gh-pages` branch.
 
 **Deploy combines the two.** `.github/workflows/deploy.yml` triggers on push to either branch. It checks out `main` as the primary tree (site scaffold, config, `package.json`) and `content` into a subpath (`_content/`), copies each `_content/editions/<slug>/issues/` to `site/src/content/issues/<slug>/`, then runs Astro's build. The site reads the edition registry (`editions/*/edition.yaml`, `draft` editions hidden unless `SHOW_DRAFTS=1`) at build time and fails the build on issue content that no edition owns. Routes: `/` (edition picker), `/<edition>/`, `/<edition>/issues/<date>/`, `/<edition>/months/<yyyymm>/`, `/<edition>/tags/`, `/<edition>/rss.xml`, `/<edition>/search/`; `/rss.xml` is kept as a copy of `/agents/rss.xml`. The Astro build itself is the deploy gate — a malformed issue file fails the build and the last-good deploy stays live.
 
-**Local development.** When iterating on code from `main`, the Astro dev server reads issue files from `.worktrees/content/site/src/content/issues/`. If you don't have the worktree set up locally, create it once: `git worktree add .worktrees/content content`.
+**Local development.** When iterating on code from `main`, the Astro dev server reads issue files from `site/src/content/issues/<slug>/`, so copy them there from `.worktrees/content/editions/<slug>/issues/` (see [docs/site-development-guide.md](docs/site-development-guide.md)). If you don't have the worktree set up locally, create it once: `git worktree add .worktrees/content content`.
 
 ## Troubleshooting a stalled run
 
@@ -311,7 +311,7 @@ A live `run.sh` plus a `rank.py` or `write.py` process means a ranker or writer 
 - **`run.sh` fails with "flock not found" / watchdog says `STATUS: FAILED <date> no-flock`.** `flock` is not installed (`command -v flock`), so no run can take the single-run lock. Install `flock` (see Prerequisites).
 - **watchdog says `HEAD is not a newsletter commit … skipping check`.** `watchdog.sh` measures staleness from the newest `newsletter: <date> daily run` commit on the `content` branch (the `.worktrees/content` worktree, or the local/`origin/content` ref if there is no worktree). Failure-recovery commits (`… attempt N failed at <stage>`, `persist state.db from interrupted …`) do not count. It only falls back to main's HEAD, and prints this message when HEAD is not a `newsletter:` commit, if there is no content-branch history at all (e.g. a checkout that has never run the pipeline). To double-check the pipeline independently, query the `runs` table:
   ```bash
-  sqlite3 .worktrees/content/state.db "SELECT date, items_featured, tokens_in, tokens_out FROM runs ORDER BY date DESC LIMIT 1;"
+  sqlite3 .worktrees/content/editions/agents/state.db "SELECT date, items_featured, tokens_in, tokens_out FROM runs ORDER BY date DESC LIMIT 1;"
   ```
 - **watchdog notification throttle.** Once the stale-pipeline notification fires, `watchdog.sh` will not re-fire for 4 hours (throttle state in `logs/watchdog-last-fire`). If you want to force an immediate re-check after diagnosing the problem, run: `rm -f logs/watchdog-last-fire && ./watchdog.sh`
 
@@ -359,10 +359,10 @@ pkill -f "$(pwd)/run.sh"   # run from the repo root; or kill the PID from `ps au
 
 ```bash
 # Did publish.py record a run today?
-sqlite3 .worktrees/content/state.db "SELECT date, items_featured, items_papers, items_news, items_blogs, tokens_in, tokens_out FROM runs ORDER BY date DESC LIMIT 5;"
+sqlite3 .worktrees/content/editions/agents/state.db "SELECT date, items_featured, items_papers, items_news, items_blogs, tokens_in, tokens_out FROM runs ORDER BY date DESC LIMIT 5;"
 
 # Is there a newsletter file for today?
-ls .worktrees/content/site/src/content/issues/$(date +%Y-%m-%d).md 2>/dev/null && echo present || echo missing
+ls .worktrees/content/editions/agents/issues/$(date +%Y-%m-%d).md 2>/dev/null && echo present || echo missing
 ```
 
 ## License

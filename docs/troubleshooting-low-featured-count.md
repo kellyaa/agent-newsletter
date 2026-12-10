@@ -10,7 +10,7 @@ When an issue publishes with fewer featured items than expected, or when a secti
 
 ```bash
 # Last 3 runs
-sqlite3 .worktrees/content/state.db \
+sqlite3 .worktrees/content/editions/agents/state.db \
   "SELECT date, items_featured, items_papers, items_news, items_blogs \
    FROM runs ORDER BY date DESC LIMIT 3;"
 ```
@@ -24,16 +24,16 @@ If featured counts are consistently low (e.g., 5 instead of 12), you have a chro
 ### 1. Did fetch complete?
 
 ```bash
-tail -30 logs/agents/run-$(date +%Y-%m-%d).log | grep "── fetch ──"
+tail -30 logs/agents/run-$(date +%Y-%m-%d).log | grep "fetch.*DONE:"
 ```
 
-Look for `seen=... new=...`. If `seen=0` (no items fetched at all), one or more sources failed or returned empty.
+Look for `DONE: seen=... new=... errors=...`. If `seen=0` (no items fetched at all), one or more sources failed or returned empty.
 
 **Fix:**
 
 ```bash
 # Check fetch details
-tail -50 logs/agents/run-$(date +%Y-%m-%d).log | grep -A 10 "── fetch ──"
+tail -50 logs/agents/run-$(date +%Y-%m-%d).log | grep "collector failed"
 
 # Look for errors like:
 #   rss/latent_space: collector failed: HTTP 403
@@ -49,21 +49,16 @@ uv run scripts/dead_sources.py
 ### 2. Did prefilter eliminate too many?
 
 ```bash
-tail -50 logs/agents/run-$(date +%Y-%m-%d).log | grep "── prefilter ──"
+tail -50 logs/agents/run-$(date +%Y-%m-%d).log | grep -E "eligible for prefilter|after recency|after keyword gate|after near-dup"
 ```
 
-Look for the counts: `450 fetched → 390 recency → 125 keyword → 120 dedup → 120 candidates`.
+Look for the counts: `loaded N items eligible for prefilter`, `after recency: N`, `after keyword gate: N`, `after near-dup collapse: N`.
 
-If candidates dropped sharply (e.g., `450 fetched → 50 keyword → 50 dedup`), the keyword gate is too tight.
+If the count drops sharply at the keyword gate, the keyword gate is too tight.
 
 **Check the gate:**
 
-```bash
-sqlite3 .worktrees/content/state.db \
-  "SELECT DISTINCT keywords FROM editions WHERE slug = 'agents';"
-```
-
-Or read `editions/agents/edition.yaml` directly:
+The gate is the `keywords` list in the edition's config, not in the database:
 
 ```bash
 grep -A 10 "keywords:" editions/agents/edition.yaml
@@ -75,13 +70,12 @@ grep -A 10 "keywords:" editions/agents/edition.yaml
 2. Run `uv run scripts/check_edition.py agents` to verify the gate doesn't cut too much
 3. Commit and push (or re-run with `.env` changes if testing locally)
 
-Example: if many papers on "AI agents in software development" are being gated out, add that phrase:
+`keywords` is a list of case-insensitive regexes, and an item passes if any one matches:
 
 ```yaml
 keywords:
-  papers: |
-    (agent|agentic) AND (framework|architecture|pattern|orchestr|planning|tool-use|memory|state|dedup|eval|prompt|llm|reasoning|decision)
-    OR (ai OR llm) AND (software|code|dev|review|refactor|test|debug|infra)
+  - '\bagent(s|ic|s'')?\b'
+  - '\bsoftware development\b'
 ```
 
 ### 3. Did ranking fail silently?
@@ -134,15 +128,15 @@ If the last line is `── rank ── ok` with no `write` line after, the writ
 
 ```bash
 # How many featured items did rank produce?
-sqlite3 .worktrees/content/state.db \
-  "SELECT COUNT(*) FROM items WHERE status = 'featured' AND published_at = '$(date +%Y-%m-%d)';"
+sqlite3 .worktrees/content/editions/agents/state.db \
+  "SELECT COUNT(*) FROM items WHERE status = 'featured';"   # featured rows are those not yet published
 
 # Is there an issue file?
-ls -la .worktrees/content/site/src/content/issues/agents/$(date +%Y-%m-%d).md
+ls -la .worktrees/content/editions/agents/issues/$(date +%Y-%m-%d).md
 
 # Check run_attempts
-sqlite3 .worktrees/content/state.db \
-  "SELECT outcome, failed_stage FROM run_attempts WHERE date = '$(date +%Y-%m-%d)' ORDER BY start_time DESC LIMIT 1;"
+sqlite3 .worktrees/content/editions/agents/state.db \
+  "SELECT outcome, failed_stage FROM run_attempts WHERE date = '$(date +%Y-%m-%d)' ORDER BY attempt DESC LIMIT 1;"
 ```
 
 **If writer hung:**
@@ -161,10 +155,10 @@ This should not happen. If it does:
 
 ```bash
 # Check what's in the issue file
-head -50 .worktrees/content/site/src/content/issues/agents/$(date +%Y-%m-%d).md
+head -50 .worktrees/content/editions/agents/issues/$(date +%Y-%m-%d).md
 
 # Check if publish succeeded
-sqlite3 .worktrees/content/state.db \
+sqlite3 .worktrees/content/editions/agents/state.db \
   "SELECT items_featured FROM runs WHERE date = '$(date +%Y-%m-%d)';"
 ```
 
@@ -174,7 +168,7 @@ If `runs` says items_featured > 0 but the file is empty, it's a data loss bug. C
 
 ## Common Scenarios
 
-### Scenario: Issue publishes but only 4 featured items (target is 12–17)
+### Scenario: Issue publishes with far fewer featured items than usual
 
 **Likely cause:** One or two sections failed silently.
 
@@ -193,7 +187,7 @@ The gate or sources for news/blogs are not working.
 
 ```bash
 # Check if any news/blog items fetched
-sqlite3 .worktrees/content/state.db \
+sqlite3 .worktrees/content/editions/agents/state.db \
   "SELECT section, COUNT(*) FROM items WHERE fetched_at >= datetime('now', '-1 day') GROUP BY section;"
 
 # Check prefilter counts per section
@@ -216,25 +210,24 @@ The thresholds might be set too high.
 
 ```bash
 # Check what scores were assigned
-sqlite3 .worktrees/content/state.db \
-  "SELECT section, COUNT(*) FROM items WHERE status IN ('featured', 'appendix') AND published_at = '$(date +%Y-%m-%d)' GROUP BY section;"
+sqlite3 .worktrees/content/editions/agents/state.db \
+  "SELECT section, COUNT(*) FROM items WHERE published_date = '$(date +%Y-%m-%d)' GROUP BY section;"
 
-sqlite3 .worktrees/content/state.db \
-  "SELECT section, MIN(score), MAX(score) FROM items WHERE status = 'featured' AND published_at = '$(date +%Y-%m-%d)' GROUP BY section;"
+sqlite3 .worktrees/content/editions/agents/state.db \
+  "SELECT section, MIN(score), MAX(score) FROM items WHERE published_date = '$(date +%Y-%m-%d)' GROUP BY section;"
 ```
 
-If featured items have a narrow score range (e.g., all 9–10), the thresholds are too high. Read the thresholds:
+If many published items scored just below `featured_min`, the threshold may be too high. Read the thresholds:
 
 ```bash
-grep -E "featured_min|appendix_min|featured_cap" editions/agents/edition.yaml
+grep -A 4 "^sections:" editions/agents/edition.yaml
 ```
 
 To lower the threshold and see more featured items:
 
 ```yaml
-featured_min: 7    # was 8; see more items at 7–8
-appendix_min: 5    # was 6
-featured_cap: 17   # was 15; allow more if there are good ones
+sections:
+  news: { featured_min: 5, appendix_min: 4, cap: 8 }   # was featured_min 6, cap 6
 ```
 
 Commit and re-run: `./run.sh --force --edition agents`.
@@ -253,7 +246,7 @@ If all checks pass but the issue persists, create an issue with:
 
 ```bash
 # Attach these
-sqlite3 .worktrees/content/state.db "SELECT date, items_featured, items_papers, items_news, items_blogs FROM runs ORDER BY date DESC LIMIT 3;"
+sqlite3 .worktrees/content/editions/agents/state.db "SELECT date, items_featured, items_papers, items_news, items_blogs FROM runs ORDER BY date DESC LIMIT 3;"
 tail -100 logs/agents/run-$(date +%Y-%m-%d).log
 ```
 

@@ -184,7 +184,7 @@ branch (see [metrics/README.md](metrics/README.md)).
 **Per day**:
 
 ```bash
-sqlite3 editions/<slug>/state.db \
+sqlite3 .worktrees/content/editions/<slug>/state.db \
   "SELECT date, items_candidate, items_featured, duration_seconds,
           tokens_in, tokens_out, notes
    FROM runs ORDER BY date DESC LIMIT 14"
@@ -195,7 +195,7 @@ sqlite3 editions/<slug>/state.db \
 **Per attempt**, including failures and retries by `run.sh`:
 
 ```bash
-sqlite3 editions/<slug>/state.db \
+sqlite3 .worktrees/content/editions/<slug>/state.db \
   "SELECT date, attempt, outcome, failed_stage, llm_calls,
           tokens_in, tokens_out, tokens_by_model
    FROM run_attempts ORDER BY date DESC, attempt DESC LIMIT 20"

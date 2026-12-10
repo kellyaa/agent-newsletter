@@ -1,114 +1,119 @@
 # Database Schema and Querying Guide
 
-The pipeline's state is persisted to a single SQLite file (`state.db`) on the `content` branch. This guide explains what the schema contains, how to query it, and how to interpret results for debugging and monitoring.
+The pipeline's state is one SQLite file per edition, committed to the `content` branch. This guide explains what the schema contains, how to query it, and how to interpret results for debugging and monitoring. The authoritative definition is `SCHEMA` in `scripts/db.py`.
+
+Run the commands below from the repo root. The database is in the content worktree, at `.worktrees/content/editions/<slug>/state.db`. A path outside the worktree is a different file, and `sqlite3` silently creates an empty one if it does not exist.
 
 ## Quick Start: Common Queries
 
 ```bash
 # See recent run summaries
-sqlite3 editions/agents/state.db \
-  "SELECT date, items_featured, items_papers, items_news, items_blogs, \
+sqlite3 .worktrees/content/editions/agents/state.db \
+  "SELECT date, items_featured, items_papers, items_news, items_blogs,
           tokens_in, tokens_out FROM runs ORDER BY date DESC LIMIT 7;"
 
-# Check if today's run completed successfully
-sqlite3 editions/agents/state.db \
-  "SELECT date, outcome, failed_stage, exit_code FROM run_attempts \
-   WHERE date = date('now') ORDER BY start_time DESC LIMIT 1;"
+# Check whether today's run completed (highest attempt = latest)
+sqlite3 .worktrees/content/editions/agents/state.db \
+  "SELECT attempt, outcome, failed_stage, exit_code FROM run_attempts
+   WHERE date = date('now','localtime') ORDER BY attempt DESC LIMIT 1;"
 
 # Find an item by title (partial match)
-sqlite3 editions/agents/state.db \
-  "SELECT id, title, source, status, score FROM items \
+sqlite3 .worktrees/content/editions/agents/state.db \
+  "SELECT id, title, source, status, score FROM items
    WHERE title LIKE '%llm%agents%' LIMIT 5;"
 
-# See featured items from yesterday
-sqlite3 editions/agents/state.db \
-  "SELECT title, source, score, section FROM items \
-   WHERE status = 'featured' AND published_at >= date('now', '-1 day') \
-   ORDER BY score DESC;"
+# See what the last three days' issues published (featured and appendix)
+sqlite3 .worktrees/content/editions/agents/state.db \
+  "SELECT published_date, section, score, source, title FROM items
+   WHERE published_date >= date('now', '-3 days')
+   ORDER BY published_date DESC, score DESC;"
 ```
 
 ## Schema Overview
 
 ### Main Tables
 
-#### `items` — Every fetched item
-The core table tracking articles, papers, releases, and discussions fetched from feeds.
+#### `items`: every fetched item
 
 | Column | Type | Meaning |
 |--------|------|---------|
-| `id` | TEXT PRIMARY KEY | SHA256 hash of canonical URL (dedup key) |
-| `source` | TEXT | Feed source identifier (`arxiv:cs.ai`, `hn:agents`, `rss:latent_space`, etc.) |
-| `url` | TEXT | Original URL (may not be canonical) |
-| `canonical_url` | TEXT | Normalized URL (lowercase host, no utm params, no trailing slash) |
-| `title` | TEXT | Item title/headline |
-| `author` | TEXT | Author name(s) if available |
-| `published_at` | TIMESTAMP | Date the source item was published |
-| `fetched_at` | TIMESTAMP | When the pipeline fetched it |
-| `raw_text` | TEXT | Abstract, summary, or first 500 chars of body text |
-| `section` | TEXT | Assigned section: `papers`, `news`, or `blogs` |
-| `section_override` | TEXT | Per-source section override (see `editions/<slug>/sources.yaml`) |
-| `status` | TEXT | Current state (see lifecycle below) |
-| `score` | REAL | Ranker score 0-10 (NULL if unscored) |
-| `tags` | TEXT | JSON array of tags (`["frameworks", "evals", ...]`) |
-| `one_line_why` | TEXT | Ranker's one-sentence justification |
-| `appearances` | INTEGER | Times this item has re-entered the candidate pool (cross-day dedup) |
+| `id` | TEXT PRIMARY KEY | SHA-256 of the canonical URL (dedup key) |
+| `source` | TEXT | `<prefix>:<source id>` (`arxiv:arxiv-agents`, `rss:simonw`, `gh:<owner>/<repo>`) |
+| `url` | TEXT | Original URL |
+| `canonical_url` | TEXT | Normalized URL (see `scripts/urls.py`) |
+| `title` | TEXT | Item title |
+| `author` | TEXT | Author, if the source gave one |
+| `published_at` | TEXT | When the **source** published the item (ISO 8601). Not the issue date |
+| `fetched_at` | TEXT | When the pipeline fetched it |
+| `raw_text` | TEXT | Abstract or summary text from the source |
+| `score` | INTEGER | Ranker score 0-10 (NULL if unscored) |
+| `tags` | TEXT | JSON array of tags |
+| `section` | TEXT | `papers`, `news` or `blogs` |
+| `section_override` | TEXT | Per-source section override from `sources.yaml` |
+| `keyword_gate_bypass` | INTEGER | 1 if the source skips the keyword gate |
+| `recency_days_override` | INTEGER | Per-source recency window, if set |
+| `why` | TEXT | Ranker's one-sentence justification |
+| `status` | TEXT | Lifecycle state (below) |
+| `first_seen_date` | TEXT | Run date the item was first fetched |
+| `last_seen_date` | TEXT | Run date fetch last saw it |
+| `appearances` | INTEGER | Number of run dates fetch has seen it |
 | `times_competed` | INTEGER | Papers pool: days the paper competed and stayed in the pool (at most one per run date); ages out at `PAPER_POOL_MAX_COMPETES` |
 | `last_competed_date` | TEXT | Run date `times_competed` was last bumped, so a retried day is not counted twice |
+| `published_date` | TEXT | Run date of the issue that published it (NULL if unpublished) |
 
 #### Item Lifecycle: `status` Values
 
-An item's journey through the pipeline is tracked by its `status`:
+- **`new`**: just fetched, not yet processed by prefilter.
+- **`candidate`**: passed the prefilter gates and is waiting for a ranking decision. A paper that cleared `featured_min` but lost the section cap also stays here.
+- **`featured`**: chosen by rank (score at or above the section's `featured_min`, within its cap), not yet published.
+- **`appendix`**: scored at or above `appendix_min` without a featured slot, not yet published.
+- **`dropped`**: rejected by prefilter, ranked below `appendix_min`, or aged out of the papers pool after competing.
+- **`published`**: was in a published issue, featured or appendix. It never re-ranks unless the day is reset.
+- **`expired_unjudged`**: a paper that aged out of the pool before the ranker ever saw it.
 
-- **`new`** — Just fetched; not yet processed by prefilter.
-- **`candidate`** — Passed prefilter gates (recency, keywords, reputation); ready for the ranker to score.
-- **`featured`** — Ranker scored ≥7 (papers) or ≥6 (news/blogs); included in published issue.
-- **`appendix`** — Ranker scored in the appendix range (5-6 for papers, 4-5 for news/blogs); listed at end of issue but not summarized.
-- **`dropped`** — Ranker scored below threshold; explicitly excluded.
-- **`published`** — Featured or appendix item that made it into the published issue and was sealed (will not re-rank).
-- **`expired_unjudged`** — Paper that aged out of the 7-day candidate pool before the ranker ever scored it (never-judged expiry; issue #289).
+Thresholds and caps are in `editions/<slug>/edition.yaml` under `sections:`. After publish, `status` no longer says whether a row was featured or appendix; the issue file does.
 
-**Key insight:** `featured` and `published` are different. `featured` means "scored high and slated for the issue." `published` means "made it into the issue file that was pushed." An item could be `featured` but fail to make it into the issue file if there's a write error (rare but possible).
-
-#### `runs` — Daily pipeline execution
-One row per successful published issue, with aggregate metrics.
+#### `runs`: one row per published issue
 
 | Column | Type | Meaning |
 |--------|------|---------|
-| `date` | DATE | Issue publication date (YYYY-MM-DD) |
-| `items_fetched` | INTEGER | Total items collected from all sources |
-| `items_candidate` | INTEGER | Items that passed prefilter and entered ranking |
-| `items_featured` | INTEGER | Total featured items across all sections |
+| `date` | TEXT PRIMARY KEY | Issue date (YYYY-MM-DD) |
+| `items_fetched` | INTEGER | Items fetch saw on this run date |
+| `items_candidate` | INTEGER | Items that made the issue: featured plus appendix |
+| `items_featured` | INTEGER | Featured items across all sections |
 | `items_papers` | INTEGER | Featured papers |
 | `items_news` | INTEGER | Featured news items |
 | `items_blogs` | INTEGER | Featured blog items |
-| `items_appendix` | INTEGER | Appendix items (uncertain tier) |
-| `items_dropped` | INTEGER | Items scored below threshold |
-| `duration_seconds` | REAL | Wall-clock runtime |
-| `tokens_in` | INTEGER | Total LLM input tokens (summed across ranker × 3 sections + writer) |
-| `tokens_out` | INTEGER | Total LLM output tokens |
-| `cost_usd` | REAL | Estimated cost (currently NULL; cost is priced downstream from tokens) |
+| `duration_seconds` | INTEGER | Wall-clock runtime |
+| `tokens_in` | INTEGER | LLM input tokens, all of the day's attempts |
+| `tokens_out` | INTEGER | LLM output tokens |
+| `cost_usd` | REAL | Not populated (NULL); price from tokens downstream |
+| `notes` | TEXT | Plain text, not JSON: `appendix=N llm_calls=N models=... tokens_by_model=...` |
 | `papers_expired_unjudged` | INTEGER | Papers that aged out before the ranker scored them |
-| `papers_prerank_cut` | INTEGER | Unscored papers removed by the `PAPER_PRERANK_CAP` (issue #289) |
-| `notes` | TEXT | JSON object with per-model token breakdown: `{"ranker": {"model": "...", "tokens_in": N, "tokens_out": M}, ...}` |
+| `papers_prerank_cut` | INTEGER | Papers held back by `PAPER_PRERANK_CAP` |
 
-#### `run_attempts` — Every `run.sh` invocation
-Records every run, including failed ones. Helps diagnose repeated failures.
+#### `run_attempts`: one row per run of an edition, failed ones included
+
+The primary key is `(date, attempt)`.
 
 | Column | Type | Meaning |
 |--------|------|---------|
-| `id` | INTEGER PRIMARY KEY | Autoincrement |
-| `date` | DATE | Run date |
-| `start_time` | TIMESTAMP | When `run.sh` started |
-| `end_time` | TIMESTAMP | When it ended (NULL if still running) |
-| `outcome` | TEXT | `started` (incomplete), `ok` (success), or `failed` |
-| `failed_stage` | TEXT | Stage that failed (`fetch`, `prefilter`, `rank`, `write`, `publish`, or NULL if ok) |
-| `exit_code` | INTEGER | Exit code of the failed stage (NULL if ok) |
-| `code_commit` | TEXT | Git commit SHA of the code that ran |
-| `tokens_in` | INTEGER | Tokens used in this attempt (cumulative across all LLM calls) |
-| `tokens_out` | INTEGER | Output tokens |
-| `notes` | TEXT | Notes on the attempt (error details, model info, etc.) |
+| `date` | TEXT | Run date |
+| `attempt` | INTEGER | 1 for the day's first run, then 2, 3, ... |
+| `started_at` | TEXT | Start time (UTC) |
+| `finished_at` | TEXT | End time (NULL while running, or if the run died) |
+| `outcome` | TEXT | `started` (running or died), `ok` or `failed` |
+| `failed_stage` | TEXT | Stage that failed, NULL otherwise |
+| `exit_code` | INTEGER | Exit code recorded for the attempt |
+| `code_commit` | TEXT | Git commit of the code that ran |
+| `code_dirty` | INTEGER | 1 if tracked files differed from that commit |
+| `host` | TEXT | Machine that ran it |
+| `llm_calls` | INTEGER | LLM calls recorded for this attempt |
+| `tokens_in` / `tokens_out` | INTEGER | This attempt's tokens |
+| `models` | TEXT | `<label>:<model>` pairs |
+| `tokens_by_model` | TEXT | `<model>:<in>/<out>` pairs |
 
-#### `source_fetch_outcomes` — Per-source result of each fetch run
+#### `source_fetch_outcomes`: per-source result of each fetch run
 One row per source per fetch run, written by `scripts/fetch.py` (issue #572). A source that returns zero items still gets a row, so a dead feed is distinguishable from a quiet one. Re-running fetch for the same day replaces that day's row. Rows older than 90 days are pruned at the end of each fetch.
 
 | Column | Type | Meaning |
@@ -120,14 +125,19 @@ One row per source per fetch run, written by `scripts/fetch.py` (issue #572). A 
 | `items_seen` | INTEGER | Items the collector returned (0 on error) |
 | `items_new` | INTEGER | Items not already in `items` |
 | `error` | TEXT | `ExceptionType: message` when the collector raised, else NULL |
-| `fetched_at` | TIMESTAMP | When the source was fetched |
+| `fetched_at` | TEXT | When the source was fetched |
 
 ```bash
 # Sources that returned nothing in the latest fetch
-sqlite3 editions/<slug>/state.db \
-  "SELECT label, error FROM source_fetch_outcomes \
+sqlite3 .worktrees/content/editions/<slug>/state.db \
+  "SELECT label, error FROM source_fetch_outcomes
    WHERE run_date = (SELECT MAX(run_date) FROM source_fetch_outcomes) AND items_seen = 0"
 ```
+
+#### Other tables
+
+- `run_stage_stats` (`date`, `papers_expired_unjudged`, `papers_prerank_cut`): counters prefilter stages for publish to copy onto `runs`.
+- `meta` (`key`, `value`): holds `rubric_hash`, the hash of the rendered rank prompt.
 
 ---
 
@@ -136,88 +146,75 @@ sqlite3 editions/<slug>/state.db \
 ### Scenario 1: "Why didn't this paper rank higher?"
 
 ```bash
-sqlite3 editions/agents/state.db << 'SQL'
-SELECT id, title, score, section, status, one_line_why FROM items
+sqlite3 .worktrees/content/editions/agents/state.db << 'SQL'
+SELECT id, title, score, section, status, why FROM items
 WHERE title LIKE '%Lato%'  -- partial search
 LIMIT 1;
 SQL
 ```
 
-This shows the score the ranker assigned and the section. If `status` is `candidate`, the paper never got scored (expired or pre-rank capped). If `score` is NULL, investigate:
-- Was the ranker LLM called for this section that day?
-- Did the ranker fail or timeout?
-- Check `logs/<slug>/run-<date>.log` for ranker output.
+If `score` is NULL, the ranker has not scored it. A `candidate` may have been held back by the pre-rank cap, or its ranker call failed; check `logs/<slug>/run-<date>.log`.
 
-### Scenario 2: "Item appeared twice in different issues"
+### Scenario 2: "Did this URL appear before?"
 
-Cross-day dedup prevents re-featuring: featured and appendix items are both sealed as `published` at publish and never re-enter prefilter. To trace a URL:
+There is one row per canonical URL, so look at its dates:
 
 ```bash
--- Find all entries for a URL across all statuses
-sqlite3 editions/agents/state.db << 'SQL'
-SELECT date, status, appearances FROM (
-  SELECT published_at as date, status, appearances FROM items
-  WHERE canonical_url = 'https://arxiv.org/abs/2403.00100'
-)
-ORDER BY date DESC;
+sqlite3 .worktrees/content/editions/agents/state.db << 'SQL'
+SELECT status, appearances, first_seen_date, last_seen_date, published_date FROM items
+WHERE canonical_url = 'https://arxiv.org/abs/2403.00100';
 SQL
 ```
 
-If you see the same `id` appear in `runs` from two different dates with `featured` status, that's a bug — report it. If it's `featured` then `published` on the same date, that's correct (status transition). An item that is `appendix` and then `featured` on a later day is also a bug: there is no appendix-retry mechanism, because publish seals appendix rows.
+Publish seals featured and appendix rows as `published`, so a URL should not reach a second issue.
 
 ### Scenario 3: "Prefilter was too tight yesterday"
 
-Check the breakdown of items through each gate:
+Gate counts are in the log, not the database:
 
 ```bash
-# Read from the logs, not the DB (prefilter writes debug artifacts)
-tail -100 logs/agents/run-$(date +%Y-%m-%d).log | grep "prefilter:"
+grep -E "eligible for prefilter|after recency|after keyword gate|after near-dup" \
+  logs/agents/run-$(date +%Y-%m-%d).log
 ```
 
-Logs show: `prefilter: rss 45 → 30 (recency) → 28 (keyword) → 25 (dedup) → 20 final`
-
-If the keyword gate is cutting too much, check `editions/agents/edition.yaml` `keywords` list and consider adding domain-specific terms.
+If the keyword gate is cutting too much, check the `keywords` list in `editions/agents/edition.yaml`.
 
 ### Scenario 4: "Cost is creeping up"
 
-Track cost trends and token usage:
-
 ```bash
-sqlite3 editions/agents/state.db << 'SQL'
-SELECT date, items_featured, tokens_in, tokens_out, 
-       (tokens_in + tokens_out) / items_featured as tokens_per_featured
+sqlite3 .worktrees/content/editions/agents/state.db << 'SQL'
+SELECT date, items_featured, tokens_in, tokens_out,
+       (tokens_in + tokens_out) / items_featured AS tokens_per_featured
 FROM runs
 WHERE date >= date('now', '-30 days')
 ORDER BY date DESC;
 SQL
 ```
 
-Rising tokens-per-featured suggests the ranker is processing more candidates or the writer is more verbose. Check the prefilter — if candidates aren't filtering well, the ranker works harder.
+Rising tokens-per-featured suggests the ranker is processing more candidates or the writer is more verbose.
 
 ---
 
 ## Tips for Debugging
 
-1. **Always check `run_attempts` first** — it tells you what failed before you dig into SQL.
+1. **Always check `run_attempts` first**: it names the stage that failed.
    ```bash
-   sqlite3 editions/agents/state.db \
-     "SELECT outcome, failed_stage, exit_code FROM run_attempts \
-      WHERE date = date('now') ORDER BY start_time DESC LIMIT 1;"
+   sqlite3 .worktrees/content/editions/agents/state.db \
+     "SELECT date, attempt, outcome, failed_stage, exit_code FROM run_attempts
+      ORDER BY date DESC, attempt DESC LIMIT 5;"
    ```
 
-2. **Read the logs, not the DB** — ranker/writer output, source counts, and error details are in logs; the DB only records final state.
+2. **Read the log for the cause**: the database records the stage and exit code, not the error.
 
-3. **`status = 'candidate'` doesn't mean "low quality"** — it means "not yet ranked." Papers stay `candidate` if they lost the cap on a heavy day (they'll re-compete tomorrow).
+3. **`status = 'candidate'` does not mean "low quality"**: it means no final decision yet.
 
-4. **Watch the `appearances` column** — tells you how many times fetch has re-seen an item.
-
-5. **`tokens_in` + `tokens_out` in `runs` is cumulative** — if a single run made the ranker call three times (papers, news, blogs) plus the writer once, you're looking at total tokens across all four calls.
+4. **`runs.tokens_in` / `tokens_out` cover the whole day**: every attempt's ranker and writer calls.
 
 ---
 
 ## See Also
 
-- [Metrics README](metrics/README.md) — public metrics definition
-- [Debugging Guide](debugging-guide.md) — stage-by-stage troubleshooting
-- [SPEC.md § Data Model](../SPEC.md#data-model-sqlite) — authoritative schema and design rationale
-- [Multi-Edition Operations](multi-edition-operations.md) — querying multiple `state.db` files
+- [Metrics README](metrics/README.md): public metrics definition
+- [Debugging Guide](debugging-guide.md): stage-by-stage troubleshooting
+- [SPEC.md § Data Model](../SPEC.md#data-model-sqlite): schema design rationale
+- [Multi-Edition Operations](multi-edition-operations.md): querying multiple `state.db` files
