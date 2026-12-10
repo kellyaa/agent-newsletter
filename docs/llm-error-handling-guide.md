@@ -145,7 +145,7 @@ A timeout, 429, 5xx or other HTTP error is retried by the OpenAI SDK, then raise
 - `rank.rank_section` does **not** isolate it: the exception leaves `rank.py`, the rank stage fails, and the run is recorded `failed` at stage `rank` (unlike a bad reply, which only costs that section);
 - `write.py` fails the write stage the same way.
 
-Re-run with `./run.sh --failed` once the endpoint recovers. Whether rank should isolate HTTP errors per section like bad replies is an open maintainer decision on #711.
+Re-run with `./run.sh --failed` once the endpoint recovers. Whether rank should isolate HTTP errors per section like bad replies is still an open maintainer decision. #711 and #715 were both closed without one, so it is tracked under "Needs a maintainer decision" in [`ROADMAP.md`](../ROADMAP.md).
 
 ### Timeout Configuration
 
