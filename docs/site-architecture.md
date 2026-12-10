@@ -285,8 +285,8 @@ pnpm --prefix site test
 # Run in watch mode (reruns on file changes)
 pnpm --prefix site test --watch
 
-# Run a specific test file
-pnpm --prefix site test -- editions.test.ts
+# Run a specific test file (no coverage gate; a partial run would fail it)
+cd site && node --experimental-strip-types --test tests/editions.test.ts
 ```
 
 ### Test patterns
@@ -470,7 +470,7 @@ A: Look at the build error message — it usually names the issue file that fail
 
 **Q: Can I run just one test?**
 
-A: Yes: `pnpm --prefix site test -- editions.test.ts`
+A: Yes: `cd site && node --experimental-strip-types --test tests/editions.test.ts`
 
 **Q: How do draft editions appear on the site?**
 
