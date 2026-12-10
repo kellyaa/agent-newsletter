@@ -386,9 +386,9 @@ pnpm --prefix site preview
 
 Before the daily pipeline writes and pushes an issue file to `content`:
 
-1. Manually create a test issue file in `.worktrees/content/site/src/content/issues/agents/2026-06-29.md`
+1. Manually create a test issue file in `site/src/content/issues/agents/2026-06-29.md` (gitignored)
 2. Include valid frontmatter with featured items, appendix, and metadata
-3. Run `pnpm --prefix site dev` and navigate to http://localhost:3000/agents/issues/2026-06-29/
+3. Run `pnpm --prefix site dev` and navigate to http://localhost:4321/agents/issues/2026-06-29/
 
 ### Add a new component
 
@@ -407,7 +407,7 @@ Before the daily pipeline writes and pushes an issue file to `content`:
 
 Tags are automatically collected at build time from `featured[].tags` in issue files. To add a tag:
 
-1. Edit the issue file in `.worktrees/content/site/src/content/issues/<edition>/YYYY-MM-DD.md`
+1. Edit the issue file in `.worktrees/content/editions/<edition>/issues/YYYY-MM-DD.md`
 2. Add the tag to an item's frontmatter `tags: [new-tag]`
 3. Rebuild — the tag will appear in the tag cloud on the next build
 

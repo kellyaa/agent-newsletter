@@ -89,8 +89,8 @@ Quick lookup for all pipeline, testing, and operational commands. For detailed u
 | `tail -100 logs/<slug>/run-$(date +%Y-%m-%d).log` | View full log for one edition | [README.md § Troubleshooting](../README.md#troubleshooting-a-stalled-run) |
 | `ps aux \| grep -E "run.sh\|fetch.py\|rank.py\|write.py"` | Check if a run is in progress | [README.md § Troubleshooting](../README.md#troubleshooting-a-stalled-run) |
 | `pkill -f "$(pwd)/run.sh"` | Kill the pipeline (from repo root) | [README.md § Troubleshooting](../README.md#troubleshooting-a-stalled-run) |
-| `sqlite3 .worktrees/content/state.db "SELECT …"` | Query the pipeline state database | [docs/database-schema-guide.md](database-schema-guide.md) |
-| `sqlite3 .worktrees/content/state.db ".schema items"` | Show the `items` table schema | [docs/database-schema-guide.md](database-schema-guide.md) |
+| `sqlite3 .worktrees/content/editions/agents/state.db "SELECT …"` | Query the pipeline state database | [docs/database-schema-guide.md](database-schema-guide.md) |
+| `sqlite3 .worktrees/content/editions/agents/state.db ".schema items"` | Show the `items` table schema | [docs/database-schema-guide.md](database-schema-guide.md) |
 | `command -v flock` | Check if `flock` is installed (required for `run.sh` lock) | [README.md § Troubleshooting](../README.md#troubleshooting-a-stalled-run) |
 
 ---

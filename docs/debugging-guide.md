@@ -284,8 +284,8 @@ tail logs/<slug>/run-2026-06-15.log | grep prefilter
 
 Check state.db:
 ```bash
-sqlite3 .worktrees/content/state.db \
-  "SELECT published_date, items_featured FROM runs ORDER BY published_date DESC LIMIT 5;"
+sqlite3 .worktrees/content/editions/agents/state.db \
+  "SELECT date, items_featured FROM runs ORDER BY date DESC LIMIT 5;"
 # Shows the last 5 runs and item counts
 ```
 
@@ -293,26 +293,18 @@ sqlite3 .worktrees/content/state.db \
 
 **Step 1:** Find the paper in state.db
 ```bash
-sqlite3 .worktrees/content/state.db \
+sqlite3 .worktrees/content/editions/agents/state.db \
   "SELECT id, title, score, why FROM items WHERE title LIKE '%paper X%';"
 # Shows the ranker's scoring and rationale
 ```
 
-**Step 2:** Replay the ranker with new prompts
-```bash
-# If you suspect the prompt is wrong, edit editions/<slug>/prompts/rank.*.md
-# Then replay:
-uv run scripts/replay_writer.py 2026-06-15
-# Output: logs/theme-replay-2026-06-15.json
+**Step 2:** Compare the score with the rubric
 
-# Inspect:
-jq '.papers[] | select(.title | contains("paper X")) | .score' logs/theme-replay-2026-06-15.json
-# Shows the new score with your updated prompt
-```
+The ranker has no replay mode (`scripts/replay_writer.py` replays only the writer). Read the section's thresholds in `editions/<slug>/edition.yaml` and the rubric in `prompts/rank.md` plus `editions/<slug>/prompts/rank.*.md`.
 
-**Step 3:** If replay score looks good, deploy
-- Push the updated prompt file
-- Re-run the pipeline
+**Step 3:** If the rubric is wrong, change the prompt fragment
+
+A changed rank prompt clears the cached scores of pooled papers, so they are ranked again on the next run.
 
 ---
 
@@ -337,15 +329,15 @@ jq '.papers[] | select(.title | contains("paper X")) | .score' logs/theme-replay
 
 ```bash
 # Check run history
-sqlite3 .worktrees/content/state.db \
+sqlite3 .worktrees/content/editions/agents/state.db \
   "SELECT date, items_featured, items_papers, items_news, items_blogs, duration_seconds FROM runs ORDER BY date DESC LIMIT 10;"
 
 # Check item details
-sqlite3 .worktrees/content/state.db \
+sqlite3 .worktrees/content/editions/agents/state.db \
   "SELECT title, score, status, section FROM items WHERE first_seen_date = '2026-06-15' ORDER BY score DESC LIMIT 20;"
 
 # Check failures
-sqlite3 .worktrees/content/state.db \
+sqlite3 .worktrees/content/editions/agents/state.db \
   "SELECT date, outcome, failed_stage, exit_code FROM run_attempts WHERE outcome = 'failed' ORDER BY date DESC LIMIT 5;"
 ```
 

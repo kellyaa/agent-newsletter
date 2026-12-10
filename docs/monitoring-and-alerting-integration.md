@@ -8,10 +8,10 @@ This guide covers how to integrate the newsletter pipeline with external monitor
 
 ```bash
 EDITION=agents
-DB="editions/$EDITION/state.db"
+DB=".worktrees/content/editions/$EDITION/state.db"
 
 # Did today's run succeed?
-LATEST_RUN=$(sqlite3 "$DB" "SELECT date, outcome FROM run_attempts WHERE date = date('now') ORDER BY start_time DESC LIMIT 1;")
+LATEST_RUN=$(sqlite3 "$DB" "SELECT date, outcome FROM run_attempts WHERE date = date('now') ORDER BY attempt DESC LIMIT 1;")
 if echo "$LATEST_RUN" | grep -q "ok"; then
   echo "✓ Today's run succeeded"
 else
@@ -50,16 +50,17 @@ Send email on pipeline failure:
 ```bash
 #!/bin/bash
 # /path/to/repo/alert-on-failure.sh
+cd "$(dirname "$0")"   # the database path below is relative to the repo root
 
 EDITION=agents
-DB="editions/$EDITION/state.db"
+DB=".worktrees/content/editions/$EDITION/state.db"
 EMAIL="team@example.com"
 
 # Check latest run
-OUTCOME=$(sqlite3 "$DB" "SELECT outcome FROM run_attempts WHERE date = date('now') ORDER BY start_time DESC LIMIT 1;")
+OUTCOME=$(sqlite3 "$DB" "SELECT outcome FROM run_attempts WHERE date = date('now') ORDER BY attempt DESC LIMIT 1;")
 
 if [ "$OUTCOME" != "ok" ]; then
-  FAILED_STAGE=$(sqlite3 "$DB" "SELECT failed_stage FROM run_attempts WHERE date = date('now') ORDER BY start_time DESC LIMIT 1;")
+  FAILED_STAGE=$(sqlite3 "$DB" "SELECT failed_stage FROM run_attempts WHERE date = date('now') ORDER BY attempt DESC LIMIT 1;")
   cat << MSG | mail -s "⚠ Newsletter pipeline failed: $FAILED_STAGE" "$EMAIL"
 The $EDITION newsletter pipeline failed today.
 
@@ -91,9 +92,10 @@ Post run summaries to a Slack channel:
 ```bash
 #!/bin/bash
 # scripts/slack-webhook.sh
+cd "$(dirname "$0")/.."
 
 EDITION=agents
-DB="editions/$EDITION/state.db"
+DB=".worktrees/content/editions/$EDITION/state.db"
 SLACK_WEBHOOK="${SLACK_WEBHOOK:-}" # Set env var before calling
 
 if [ -z "$SLACK_WEBHOOK" ]; then
@@ -108,7 +110,7 @@ SELECT
   items_featured,
   tokens_in + tokens_out as total_tokens,
   ROUND(duration_seconds, 0) as duration_s,
-  (SELECT outcome FROM run_attempts WHERE date = runs.date ORDER BY start_time DESC LIMIT 1) as outcome
+  (SELECT outcome FROM run_attempts WHERE date = runs.date ORDER BY attempt DESC LIMIT 1) as outcome
 FROM runs
 WHERE date = date('now')
 LIMIT 1;
@@ -121,7 +123,7 @@ if [ -z "$RUN_DATA" ]; then
 fi
 
 # Parse and format
-read -r DATE FEATURED TOKENS DURATION OUTCOME <<< "$RUN_DATA"
+IFS='|' read -r DATE FEATURED TOKENS DURATION OUTCOME <<< "$RUN_DATA"
 
 STATUS_EMOJI="✅"
 [ "$OUTCOME" != "ok" ] && STATUS_EMOJI="❌"
@@ -162,9 +164,10 @@ Export metrics for Prometheus scraping:
 ```bash
 #!/bin/bash
 # scripts/prometheus-metrics.sh
+cd "$(dirname "$0")/.."
 
 EDITION=agents
-DB="editions/$EDITION/state.db"
+DB=".worktrees/content/editions/$EDITION/state.db"
 METRIC_FILE="/tmp/agent-newsletter-metrics.prom"
 
 cat > "$METRIC_FILE" << 'METRICS'
@@ -233,9 +236,10 @@ Send metrics to Datadog:
 ```bash
 #!/bin/bash
 # scripts/datadog-metrics.sh
+cd "$(dirname "$0")/.."
 
 EDITION=agents
-DB="editions/$EDITION/state.db"
+DB=".worktrees/content/editions/$EDITION/state.db"
 DATADOG_API_KEY="${DATADOG_API_KEY:-}"
 DATADOG_SITE="${DATADOG_SITE:-datadoghq.com}"
 
@@ -257,7 +261,7 @@ LIMIT 1;
 SQL
 )
 
-read -r FEATURED TOKENS DURATION <<< "$METRICS"
+IFS='|' read -r FEATURED TOKENS DURATION <<< "$METRICS"
 
 # Send to Datadog
 curl -X POST "https://api.${DATADOG_SITE}/api/v1/series" \
@@ -295,9 +299,10 @@ Send metrics to CloudWatch:
 ```bash
 #!/bin/bash
 # scripts/cloudwatch-metrics.sh
+cd "$(dirname "$0")/.."
 
 EDITION=agents
-DB="editions/$EDITION/state.db"
+DB=".worktrees/content/editions/$EDITION/state.db"
 
 # Query metrics
 METRICS=$(sqlite3 "$DB" << 'SQL'
@@ -312,7 +317,7 @@ LIMIT 1;
 SQL
 )
 
-read -r FEATURED TOKENS DURATION <<< "$METRICS"
+IFS='|' read -r FEATURED TOKENS DURATION <<< "$METRICS"
 
 # Send to CloudWatch
 aws cloudwatch put-metric-data \
@@ -338,9 +343,9 @@ echo "Metrics sent to CloudWatch"
 
 | Metric | Query | Normal Range | Alert Threshold |
 |--------|-------|--------------|-----------------|
-| Items featured | `SELECT items_featured FROM runs` | 12–18 | < 5 (too few) or > 30 (too many) |
-| Tokens per item | `(tokens_in + tokens_out) / items_featured` | 40–80 | > 200 (suggests ranker struggling) |
-| Pipeline duration | `duration_seconds FROM runs` | 5–15 min | > 30 min (slow; check rank.py logs) |
+| Items featured | `SELECT items_featured FROM runs` | Per edition: about 8 (`agents`), 3-4 (`engineering-with-ai`) | 0, or far below that edition's usual |
+| Tokens per run | `tokens_in + tokens_out` | Per edition: about 79k (`agents`), 28k (`engineering-with-ai`) | Well above that edition's usual |
+| Pipeline duration | `duration_seconds FROM runs` | About 4-5 min per edition | > 30 min (slow; check rank.py logs) |
 | Papers expired unjudged | `papers_expired_unjudged FROM runs` | 0–2 | > 10 (suggests prefilter too tight) |
 | Run success rate | `COUNT(*) WHERE outcome='ok' / COUNT(*)` | 100% | < 95% over 7 days |
 | Latest run staleness | `date FROM run_attempts MAX(date)` | < 48 hours | > 72 hours (pipeline not running) |
@@ -354,9 +359,10 @@ echo "Metrics sent to CloudWatch"
 ```bash
 #!/bin/bash
 # scripts/weekly-report.sh
+cd "$(dirname "$0")/.."
 
 EDITION=agents
-DB="editions/$EDITION/state.db"
+DB=".worktrees/content/editions/$EDITION/state.db"
 
 echo "=== $EDITION Newsletter — Last 7 Days ==="
 
@@ -368,8 +374,8 @@ SELECT
   date,
   items_featured,
   tokens_in + tokens_out as total_tokens,
-  ROUND(duration_seconds / 60, 1) || 'm' as duration,
-  (SELECT outcome FROM run_attempts WHERE run_attempts.date = runs.date ORDER BY start_time DESC LIMIT 1) as outcome
+  ROUND(duration_seconds / 60.0, 1) || 'm' as duration,
+  (SELECT outcome FROM run_attempts WHERE run_attempts.date = runs.date ORDER BY attempt DESC LIMIT 1) as outcome
 FROM runs
 WHERE date >= date('now', '-7 days')
 ORDER BY date DESC;
@@ -392,25 +398,26 @@ Detect unusual patterns:
 ```bash
 #!/bin/bash
 # scripts/detect-anomalies.sh
+cd "$(dirname "$0")/.."
 
 EDITION=agents
-DB="editions/$EDITION/state.db"
+DB=".worktrees/content/editions/$EDITION/state.db"
 
 echo "=== Anomaly Detection ==="
 
 # 1. Unusually slow runs
 echo "🔴 Slow runs (>20 min):"
-sqlite3 "$DB" "SELECT date, ROUND(duration_seconds/60, 1) as min FROM runs WHERE duration_seconds > 1200 AND date >= date('now', '-30 days') ORDER BY duration_seconds DESC LIMIT 5;"
+sqlite3 "$DB" "SELECT date, ROUND(duration_seconds/60.0, 1) as min FROM runs WHERE duration_seconds > 1200 AND date >= date('now', '-30 days') ORDER BY duration_seconds DESC LIMIT 5;"
 
 # 2. Low featured items
 echo ""
-echo "🔴 Low featured items (<8):"
-sqlite3 "$DB" "SELECT date, items_featured FROM runs WHERE items_featured < 8 AND date >= date('now', '-30 days') ORDER BY date DESC LIMIT 5;"
+echo "🔴 Low featured items (<3):"
+sqlite3 "$DB" "SELECT date, items_featured FROM runs WHERE items_featured < 3 AND date >= date('now', '-30 days') ORDER BY date DESC LIMIT 5;"
 
 # 3. High token usage
 echo ""
-echo "🟡 High tokens (>50k):"
-sqlite3 "$DB" "SELECT date, tokens_in + tokens_out as total FROM runs WHERE (tokens_in + tokens_out) > 50000 AND date >= date('now', '-30 days') ORDER BY date DESC LIMIT 5;"
+echo "🟡 High tokens (>150k):"
+sqlite3 "$DB" "SELECT date, tokens_in + tokens_out as total FROM runs WHERE (tokens_in + tokens_out) > 150000 AND date >= date('now', '-30 days') ORDER BY date DESC LIMIT 5;"
 
 # 4. Failed runs
 echo ""
