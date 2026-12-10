@@ -131,7 +131,7 @@ rankings = out.get("rankings")   # the caller checks the shape and sanitises ent
 
 1. **Pipeline logs**: `logs/<slug>/run-<date>.log` (every stage's log lines, including `llm` errors, retries and token counts)
 2. **LLM artifacts** in `logs/<slug>/`: `rank.rendered.md` / `write.rendered.md` (the prompt sent), `ranker-output-<label>.json` / `writer-output.json` (a reply with the wrong shape), `write.response.json` (the last parsed writer reply)
-3. **Run attempt record**: `sqlite3 editions/<slug>/state.db "SELECT outcome, failed_stage, exit_code FROM run_attempts WHERE date = date('now');"`
+3. **Run attempt record**: `sqlite3 .worktrees/content/editions/<slug>/state.db "SELECT outcome, failed_stage, exit_code FROM run_attempts WHERE date = date('now');"`
 
 ### Example: Ranker Fails with Parse Error
 

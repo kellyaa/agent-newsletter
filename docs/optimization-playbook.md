@@ -10,7 +10,7 @@ Before making changes, establish a baseline:
 
 ```bash
 # Last 14 days of costs and token usage per edition:
-sqlite3 editions/agents/state.db \
+sqlite3 .worktrees/content/editions/agents/state.db \
   "SELECT date, items_featured, cost_usd, tokens_in + tokens_out as total_tokens
    FROM runs ORDER BY date DESC LIMIT 14"
 ```
@@ -168,7 +168,7 @@ If featured item counts are below target (e.g., you want 15 but get 8), the pref
 
 **Check:**
 ```bash
-sqlite3 editions/agents/state.db "SELECT date, items_candidate FROM runs ORDER BY date DESC LIMIT 7"
+sqlite3 .worktrees/content/editions/agents/state.db "SELECT date, items_candidate FROM runs ORDER BY date DESC LIMIT 7"
 ```
 
 If `items_candidate` is consistently <30, the prefilter is too tight.
@@ -296,7 +296,7 @@ If this happens >1 per week, consider:
 After making changes, compare cost/tokens across weeks:
 
 ```bash
-sqlite3 editions/agents/state.db \
+sqlite3 .worktrees/content/editions/agents/state.db \
   "SELECT 
      strftime('%Y-W%W', date) AS week,
      COUNT(*) as runs,
@@ -316,7 +316,7 @@ Automate cost tracking in your monitoring system:
 
 ```bash
 # Example: Alert if daily cost exceeds threshold
-sqlite3 editions/agents/state.db \
+sqlite3 .worktrees/content/editions/agents/state.db \
   "SELECT MAX(cost_usd) FROM runs WHERE date = date('now')" \
   | awk '{ if ($1 > 5.0) print "High cost alert: $" $1 }'
 ```

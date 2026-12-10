@@ -141,7 +141,7 @@ have gone quiet. To measure further, derive it.
 **From the outcome table**, per-source history for the last 90 days:
 
 ```bash
-sqlite3 editions/<slug>/state.db \
+sqlite3 .worktrees/content/editions/<slug>/state.db \
   "SELECT label, COUNT(*) AS runs, SUM(error IS NOT NULL) AS failed,
           SUM(items_seen = 0) AS empty, MAX(run_date) AS last_run
    FROM source_fetch_outcomes GROUP BY label ORDER BY empty DESC, failed DESC"
@@ -161,7 +161,7 @@ have logs for to get a failure rate.
 **From the database**, which sources are actually producing items:
 
 ```bash
-sqlite3 editions/<slug>/state.db \
+sqlite3 .worktrees/content/editions/<slug>/state.db \
   "SELECT source, COUNT(*) AS items, MAX(last_seen_date) AS last_seen
    FROM items GROUP BY source ORDER BY last_seen ASC"
 ```

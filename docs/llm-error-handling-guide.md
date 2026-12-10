@@ -258,9 +258,9 @@ If writing fails:
 To alert on specific patterns, query `run_attempts` in `state.db`:
 
 ```sql
-SELECT date, stage, error_code FROM run_attempts
-WHERE outcome = 'failed' AND date >= datetime('now', '-7 days')
-ORDER BY date DESC;
+SELECT date, attempt, failed_stage, exit_code FROM run_attempts
+WHERE outcome = 'failed' AND date >= date('now', '-7 days')
+ORDER BY date DESC, attempt DESC;
 ```
 
 ---
@@ -317,7 +317,7 @@ LLM_RESPONSE_FORMAT=json_object
    - If present: Content filtering bisected the batch; items may have moved to appendix. **Not an error.**
 2. Check rank log: `grep "ranker call failed" logs/<slug>/run-<date>.log`
    - If present: Ranker failed after retries; items unscored. Check endpoint status and re-run.
-3. Check featured count in the issue: `sqlite3 .worktrees/content/state.db "SELECT items_featured FROM runs WHERE date = '$(date +%Y-%m-%d)'"`
+3. Check featured count in the issue: `sqlite3 .worktrees/content/editions/agents/state.db "SELECT items_featured FROM runs WHERE date = '$(date +%Y-%m-%d)'"`
    - If 0: Writer may have failed silently. Check `run_attempts`.
 
 **The run failed at stage `write`:**

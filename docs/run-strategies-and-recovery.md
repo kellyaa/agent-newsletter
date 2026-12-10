@@ -371,7 +371,7 @@ After any recovery, monitor the next few runs:
 
 ```bash
 # Check status
-sqlite3 .worktrees/content/state.db \
+sqlite3 .worktrees/content/editions/agents/state.db \
   "SELECT date, outcome, failed_stage FROM run_attempts ORDER BY date DESC LIMIT 3;"
 
 # Watch the logs

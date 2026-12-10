@@ -54,7 +54,7 @@ Each stage has its own guide. Find the stage name in your log (e.g., `failed at 
 
 **Quick diagnosis:**
 ```bash
-sqlite3 editions/agents/state.db "SELECT date, items_featured, items_candidate FROM runs ORDER BY date DESC LIMIT 3"
+sqlite3 .worktrees/content/editions/agents/state.db "SELECT date, items_featured, items_candidate FROM runs ORDER BY date DESC LIMIT 3"
 ```
 
 - If `items_featured` is suddenly 0 or very small: fetch/prefilter issue
@@ -140,7 +140,7 @@ systemctl --user status agent-newsletter.timer
 
 1. Check if issues are being written:
    ```bash
-   git log --oneline .worktrees/content/site/src/content/issues/ | head -5
+   git -C .worktrees/content log --oneline -- editions/agents/issues/ | head -5
    ```
 
 2. Check if the content branch is building:
@@ -191,11 +191,11 @@ EDITION=agents uv run scripts/rank.py
 
 ```bash
 # Check database integrity:
-sqlite3 editions/agents/state.db ".schema" | head -20
+sqlite3 .worktrees/content/editions/agents/state.db ".schema" | head -20
 
 # Close any stuck connections:
 # (If using macOS) lsof | grep state.db
-# (If using Linux) fuser editions/agents/state.db
+# (If using Linux) fuser .worktrees/content/editions/agents/state.db
 
 # As a last resort, reset today's state (re-queues today's items and drops
 # today's run row and issue file); for a damaged database see
@@ -231,7 +231,7 @@ If none of the above help, run the full diagnostics checklist:
 
 4. **Database:**
    ```bash
-   sqlite3 editions/agents/state.db "SELECT COUNT(*) FROM items; SELECT COUNT(*) FROM runs;"
+   sqlite3 .worktrees/content/editions/agents/state.db "SELECT COUNT(*) FROM items; SELECT COUNT(*) FROM runs;"
    ```
 
 5. **Recent logs:**
