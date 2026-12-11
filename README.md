@@ -112,6 +112,7 @@ Logs: `logs/run-DATE.log` is the orchestrator summary (one line per edition); `l
 - [**uv**](https://docs.astral.sh/uv/) — Python package manager
 - [**Node.js ≥ 18.17.1**](https://nodejs.org/) + [**pnpm**](https://pnpm.io/) — for the Astro site build
 - An **OpenAI-compatible chat-completions endpoint** (OpenAI, vLLM, llama.cpp, Together, Groq, etc.)
+- **Bash 4.2 or newer** — the shell scripts use associative arrays and `declare -g`. Stock macOS ships Bash 3.2, so install a newer one and put it first on `PATH`
 - **`flock`** (util-linux) — `run.sh` takes a single-run lock with it. Present on Linux; **not part of stock macOS** (install one, e.g. via Homebrew — verify the formula for your setup). If `flock` is missing, `run.sh` logs `FAILED: flock not found …`, sends a failure alert and **exits 1**, and `scripts/watchdog.sh` reports `STATUS: FAILED <date> no-flock` (see Troubleshooting §3)
 - The [**gh**](https://cli.github.com/) CLI is only needed if you re-enable the `github_releases:` source in `editions/agents/sources.yaml` (disabled by default since 2026-05-14)
 

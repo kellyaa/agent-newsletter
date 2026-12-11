@@ -13,7 +13,7 @@ The pipeline's heart is Python (fetch, prefilter, rank, write, publish), but orc
 3. **Process management** — running multiple editions in parallel, taking locks, and tracking PIDs
 4. **Environment flexibility** — loading `.env` files and selecting Python interpreters before Python starts
 
-All shell scripts are POSIX-compatible bash and can run on macOS and Linux without modification.
+The scripts are bash and need **Bash 4.2 or newer** (associative arrays, `declare -g`) and `flock`. Stock macOS ships Bash 3.2 and no `flock`, so install both there.
 
 ---
 
@@ -43,14 +43,13 @@ Each library declares its contract in a header comment, which specifies:
 
 **Functions:**
 - `ts` — print an ISO timestamp
-- `log <message>` — write a log line with timestamp to the run log
+- `log <message>` — print `<ts> [run] <message>` to stdout (`run.sh` and `run_edition.sh` `tee` stdout into the log files)
 - `notify <title> <body>` — send a notification (macOS `osascript`, Linux `notify-send`, or webhook POST)
 
 **Environment variables (read):**
-- `EDITION` — current edition slug (included in log file path)
 - `WATCHDOG_WEBHOOK_URL` (optional) — POST every alert here (e.g., ntfy topic URL)
 
-**Run-log paths (set by `run_edition.sh`):**
+**Run-log paths (built by `runlog_path` / `runlog_summary_path`):**
 - `logs/<slug>/run-YYYY-MM-DD.log` — full log for one edition's run
 - `logs/run-YYYY-MM-DD.log` — orchestrator summary (one line per edition)
 
@@ -58,7 +57,7 @@ Each library declares its contract in a header comment, which specifies:
 - `── <stage> ── start` — stage starting
 - `── <stage> ── ok` — stage completed successfully
 - `[run] DONE` — run completed (at end of edition log)
-- `[run] FAILED at stage=<name>` — run failed at a stage
+- `[run] FAILED at stage=<name> rc=<n>` — run failed at a stage
 
 **Example:**
 ```bash
@@ -91,9 +90,9 @@ notify "Pipeline failed" "rank.py exited 1 on edition=$EDITION"
 - `PY_RUN_SOURCE` (string) — why it was chosen and where it came from
 
 **Failure modes:**
-- Returns 1 if no usable Python found (on `run` mode, or `check` mode with no fallback)
-- Returns 2 if mode is unknown
-- No return = success
+- Returns 0 on success
+- Returns 1 if no usable Python is found (`run` mode only; `check` mode always falls back to `python3`)
+- Returns 2 if the mode is unknown
 
 **Why the timeout?** On pod infrastructure, `uv` is a lazy installer that can hang if it cannot reach GitHub (see header comments in `scripts/pyrunner.sh`). The 45-second timeout prevents `run.sh` stalling when `uv` is broken.
 
@@ -147,75 +146,61 @@ echo "LLM_BASE_URL=$LLM_BASE_URL"  # now set
 **Used by:** `run.sh`, `scripts/watchdog.sh`
 
 **Functions:**
-- `runlock_acquire` — take the lock (waits if another run holds it; returns 1 if lock is unavailable)
-- `runlock_held` — check if the lock is currently held
-- `runlock_result` — returns 0 if lock is held, or a special result on platforms without `flock`
+- `runlock_run_path <repo-root>` / `runlock_self_path <repo-root>` — print the two lock file paths
+- `runlock_available` — 0 if `flock` is on `PATH`
+- `runlock_acquire <fd> <file>` — open `<file>` on a one-digit descriptor and take the lock **without waiting**; it is held until the shell exits
+- `runlock_held <file>` — probe whether another process holds the lock, without keeping it
 
 **Lock files (gitignored):**
 - `.watchdog.lock` — held by `run.sh` for the duration of a full run (all editions)
-- `.watchdog-self.lock` — held by `scripts/watchdog.sh` (the self-heal watchdog) while it checks and re-runs editions
+- `.watchdog-self.lock` — held by `scripts/watchdog.sh` (the self-heal watchdog) while it re-runs editions
 
-**Environment variables (read/written):**
-- `WATCHDOG_LOCK_FD` — file descriptor holding the lock (internal, do not modify)
-- `WATCHDOG_LOCK_PATH` — path to the lock file (internal, do not modify)
+**Return codes:**
 
-**Failure modes:**
-- Returns 2 if `flock` is not installed (critical: `run.sh` exits with error and notifies the user)
-- Returns 1 if the lock is already held by another process
-- Returns 0 (success) if lock was acquired
+| Code | `runlock_acquire` | `runlock_held` |
+|------|-------------------|----------------|
+| 0 | lock acquired | another process holds it |
+| 1 | another process holds it | free |
+| 2 | `flock` not installed | `flock` not installed |
+| 64 | bad descriptor argument | n/a |
 
-**Why `flock`?** It's the portable way to ensure atomic lock acquisition across shell scripts. On macOS, install via Homebrew: `brew install util-linux`.
+Callers must treat 2 as a failure, never as "lock held": `run.sh` alerts and exits 1, and `scripts/watchdog.sh` prints `STATUS: FAILED <date> no-flock`. On macOS, `flock` has to be installed separately (for example with Homebrew).
 
 **Example:**
 ```bash
 source scripts/runlock.sh
-if ! runlock_acquire .watchdog.lock; then
-  echo "another run is in progress" >&2
+rc=0
+runlock_acquire 9 "$(runlock_run_path "$(pwd)")" || rc=$?
+if [ "$rc" -ne 0 ]; then
+  echo "cannot take the run lock (rc=$rc)" >&2
   exit 1
 fi
 # ... do work under lock ...
-# lock is released automatically when shell exits
+# the lock is released when the shell exits
 ```
 
 ---
 
-### 5. contentbranch.sh — Content Branch Git Operations
+### 5. contentbranch.sh — Content Branch Contract
 
-**Purpose:** Encapsulates the contract for reading/writing the `content` branch, which holds `state.db` and issue files.
+**Purpose:** Defines where the `content` branch (which holds `state.db` and issue files) is checked out and how its run commits are named. It runs no git commands itself.
 
 **Used by:** `run.sh`, `scripts/run_edition.sh`, `scripts/watchdog.sh`, `watchdog.sh`
 
 **Functions:**
-- `content_worktree_path` — return the path to the content worktree (`.worktrees/content`)
-- `content_failed_subject <stage>` — return the commit subject for a failed run (e.g., `"newsletter: … attempt 3 failed at fetch"`)
-- `content_run_subject <date>` — return the commit subject for a successful run (e.g., `"newsletter: 2026-11-15 daily run"`)
-
-**Environment variables (read):**
-- `EDITION` — current edition (used for commit messages)
+- `content_worktree_path <repo-root>` — print `<repo-root>/.worktrees/content`
+- `content_run_subject <slug> <date>` — print `newsletter(<slug>): <date> daily run`
+- `content_failed_subject <slug> <date> <attempt> <stage>` — print `newsletter(<slug>): <date> attempt <n> failed at <stage>`
 
 **Regex patterns (defined in the file):**
-- `CONTENT_DAILY_RUN_RE` — regex matching successful daily-run commits; used by `watchdog.sh` to measure staleness
+- `CONTENT_DAILY_RUN_RE` — matches successful daily-run subjects only; `watchdog.sh` uses it to measure staleness, so failed attempts do not reset the clock
 
-**Git operations:**
-```bash
-# Commit to content branch
-git -C "$(content_worktree_path)" add "editions/$EDITION/"
-git -C "$(content_worktree_path)" commit -m "$(content_run_subject 2026-11-15)"
-git -C "$(content_worktree_path)" push origin content
-```
+**Who does the git work:** `run.sh` creates the worktree on first run and pulls it; `scripts/run_edition.sh` commits and pushes `editions/<slug>/` after each edition. Do not commit to `content` by hand (see [AGENTS.md](../AGENTS.md)).
 
-**Worktree setup:** The content branch is an orphan branch (no shared history with `main`) that lives at `.worktrees/content`. First-time setup:
-```bash
-git worktree add .worktrees/content content
-```
-
-**Example:**
+**Example (read-only):**
 ```bash
 source scripts/contentbranch.sh
-CONTENT_DIR="$(content_worktree_path)"
-git -C "$CONTENT_DIR" add "editions/$EDITION/"
-git -C "$CONTENT_DIR" commit -s -m "$(content_run_subject 2026-11-15)"
-git -C "$CONTENT_DIR" push origin content
+git -C "$(content_worktree_path "$(pwd)")" log -1 -E --grep="$CONTENT_DAILY_RUN_RE"
 ```
 
 ---
@@ -227,24 +212,23 @@ git -C "$CONTENT_DIR" push origin content
 **Used by:** `run.sh`, `scripts/watchdog.sh`
 
 **Functions:**
-- `editionlist_load` — call `scripts/edition.py list`, parse the output into shell associative arrays, exit 1 if the call fails
-- `editionlist_is_paused <slug>` — return 0 (true) if edition is paused, 1 (false) otherwise
-- `editionlist_is_invalid <slug>` — return 0 (true) if edition is invalid (corrupted config), 1 (false) otherwise
+- `editionlist_load <python command...>` — run `<python...> scripts/edition.py list` from the repo root and parse the output; returns the command's non-zero status on failure
+- `editionlist_is_paused <status>` — 0 if a daily run skips an edition with this status
+- `editionlist_is_invalid <status>` — 0 if the status means the edition's config does not load
 
-**Shell variables set (after `editionlist_load`):**
-- `EDITIONLIST_SLUGS` (array) — all edition slugs
-- `EDITIONLIST_STATUSES[<slug>]` (associative array) — status for each edition (`live`, `draft`, `paused`, `invalid`)
-- `EDITIONLIST_NAMES[<slug>]` (associative array) — human-readable name for each edition
+**Shell variables set (by `editionlist_load`):**
+- `EDITION_SLUGS` (array) — edition slugs in run order
+- `EDITION_STATUS_OF` (associative array, slug to status) — `live`, `draft`, `paused` or `invalid`
 
-**Python interface:** `scripts/edition.py list` prints one `slug<TAB>status<TAB>name` line per edition, suitable for parsing.
+**Python interface:** `scripts/edition.py list` prints one `slug<TAB>status<TAB>name` line per edition. The shell contract keeps the slug and status; it discards the name.
 
 **Example:**
 ```bash
 source scripts/editionlist.sh
-editionlist_load
-for slug in "${EDITIONLIST_SLUGS[@]}"; do
-  status="${EDITIONLIST_STATUSES[$slug]}"
-  [ "$status" = "live" ] && ./run.sh --edition "$slug"
+editionlist_load uv run python || exit 1
+for slug in "${EDITION_SLUGS[@]}"; do
+  editionlist_is_paused "${EDITION_STATUS_OF[$slug]}" && continue
+  echo "$slug: ${EDITION_STATUS_OF[$slug]}"
 done
 ```
 
@@ -258,40 +242,39 @@ The pipeline orchestration follows this hierarchy:
 launchd / cron
     │
     └─ ./run.sh (main orchestrator)
-         │ sources: envfiles.sh, runlock.sh, pyrunner.sh, runlog.sh, contentbranch.sh, editionlist.sh
+         │ sources: runlog.sh, contentbranch.sh, envfiles.sh, runlock.sh, pyrunner.sh, editionlist.sh
          │
-         ├─ (for each edition) → ./scripts/run_edition.sh
-         │                           │ sources: runlog.sh, pyrunner.sh, contentbranch.sh
-         │                           │
-         │                           ├─ uv run scripts/fetch.py
-         │                           ├─ uv run scripts/prefilter.py
-         │                           ├─ uv run scripts/rank.py
-         │                           ├─ uv run scripts/write.py
-         │                           └─ uv run scripts/publish.py
-         │
-         └─ (after all editions) git push content branch
+         └─ (for each edition) → ./scripts/run_edition.sh
+                                     │ sources: runlog.sh, contentbranch.sh
+                                     │
+                                     ├─ scripts/fetch.py
+                                     ├─ scripts/prefilter.py
+                                     ├─ scripts/rank.py
+                                     ├─ scripts/write.py
+                                     ├─ scripts/publish.py
+                                     └─ git commit and push editions/<slug>/ on content
 
 watchdog.sh (hourly, monitors staleness)
-    │ sources: runlog.sh, contentbranch.sh
+    │ sources: envfiles.sh, runlog.sh, contentbranch.sh
     │
-    └─ check if `content` has a `newsletter: <date> daily run` commit within STALE_HOURS
-       └─ if not, notify
+    └─ is the newest `newsletter(<slug>): <date> daily run` commit on `content`
+       (any edition) older than STALE_HOURS? If so, notify
 
-scripts/watchdog.sh (self-heal, runs frequently)
-    │ sources: envfiles.sh, runlock.sh, pyrunner.sh, editionlist.sh, runlog.sh
+scripts/watchdog.sh (self-heal)
+    │ sources: runlog.sh, runlock.sh, contentbranch.sh, envfiles.sh, pyrunner.sh, editionlist.sh
     │
-    ├─ check if each edition's log ends in DONE
-    ├─ for editions that didn't: run.sh --edition <slug>
-    └─ report status (HEALED, ALREADY_RAN, FAILED, etc.)
+    ├─ check whether each draft/live edition's log for today has the DONE marker
+    ├─ for those without it: run.sh --edition <slug> ... (unless a run is in flight)
+    └─ report STATUS: ALREADY_RAN, IN_PROGRESS, HEALED or FAILED
 ```
 
 **Key points:**
 1. `run.sh` acquires `.watchdog.lock` for the entire run (prevents concurrent runs)
-2. Editions run sequentially (`order` field determines order; `agents` first)
+2. Editions run sequentially, in the order given by each edition's `order` field
 3. Each edition runs in its own child process under `run.sh`, so failures don't block others
-4. Python stages are invoked via `pyrunner.sh` to handle interpreter selection gracefully
+4. `run.sh` picks the interpreter with `pyrunner.sh` and exports it as `NEWSLETTER_PYTHON`, which `run_edition.sh` uses for every stage
 5. Logging goes to `logs/<slug>/run-<date>.log` with standard markers
-6. Content branch is pushed after each edition commits (so failures are visible)
+6. `run_edition.sh` pushes `content` after each edition, so one edition's issue goes live without waiting for the others
 
 ---
 
@@ -299,14 +282,14 @@ scripts/watchdog.sh (self-heal, runs frequently)
 
 Each shell contract has a corresponding test that enforces its single-source constraint:
 
-| Library | Test | Purpose |
-|---------|------|---------|
-| `runlog.sh` | `tests/test_run_log_single_source.py` | Verify `runlog.sh` is the only file that defines `ts`, `log`, `notify` |
-| `pyrunner.sh` | `tests/test_python_runner_single_source.py` | Verify `pyrunner.sh` is the only file that defines `pyrunner_select` |
-| `envfiles.sh` | `tests/test_env_files_single_source.py` | Verify `envfiles.sh` is the only file that defines `envfiles_load` |
-| `runlock.sh` | `tests/test_run_lock_single_source.py` | Verify `runlock.sh` is the only file that defines `runlock_*` functions |
-| `contentbranch.sh` | `tests/test_content_branch_single_source.py` | Verify `contentbranch.sh` is the only file that defines content-branch functions |
-| `editionlist.sh` | `tests/test_edition_list_single_source.py` | Verify `editionlist.sh` is the only file that defines `editionlist_*` functions |
+| Library | Test | Other shell scripts must not |
+|---------|------|------------------------------|
+| `runlog.sh` | `tests/test_run_log_single_source.py` | spell the log path or markers, or define `ts`, `log` or `notify` |
+| `pyrunner.sh` | `tests/test_python_runner_single_source.py` | spell the venv path or probe `uv` |
+| `envfiles.sh` | `tests/test_env_files_single_source.py` | spell the env file paths |
+| `runlock.sh` | `tests/test_run_lock_single_source.py` | call `flock` or spell the lock paths |
+| `contentbranch.sh` | `tests/test_content_branch_single_source.py` | spell the worktree path, run-commit subjects or regex |
+| `editionlist.sh` | `tests/test_edition_list_single_source.py` | run `edition.py list` or compare statuses to `paused` / `invalid` |
 
 These tests prevent accidental code duplication or "function creep" into multiple files.
 
@@ -316,7 +299,7 @@ These tests prevent accidental code duplication or "function creep" into multipl
 
 ### Reading the Shell Scripts
 
-1. **Start with `run.sh`** — it's the entry point, ~200 lines, reads like orchestration pseudocode
+1. **Start with `run.sh`** — it's the entry point and reads like orchestration pseudocode
 2. **Follow sourced files in order** — each library solves one problem
 3. **Check the test file** — `tests/test_*_single_source.py` shows what functions are public
 
@@ -335,7 +318,7 @@ When `run.sh` fails or behaves unexpectedly:
 
 1. **Check the log file** — `logs/run-$(date +%Y-%m-%d).log` shows orchestrator summary
 2. **Check the edition log** — `logs/<slug>/run-$(date +%Y-%m-%d).log` shows full output with markers
-3. **Check the lock** — `ls -la .watchdog.lock` to see if a lock is stuck
+3. **Check the lock** — the lock file stays on disk after a run, so its presence means nothing. `flock -n .watchdog.lock true` fails only while a run holds it
 4. **Trace a function** — source the library manually and call its functions in bash to debug
 5. **Check environment** — `envfiles_load` issues often stem from unset `.env` variables
 
