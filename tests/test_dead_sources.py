@@ -128,6 +128,11 @@ def test_find_dead_ignores_a_healthy_source(editions):
     assert dead_sources.find_dead(editions, TODAY, 7) == []
 
 
+def test_find_dead_ignores_a_source_producing_one_item_a_run(editions):
+    _record(editions, "agents", "rss/quiet", {n: 1 for n in range(0, 8)})
+    assert dead_sources.find_dead(editions, TODAY, 7) == []
+
+
 def test_dead_after_days_override_extends_the_threshold(editions):
     _record(editions, "agents", "rss/slow", ZERO_WEEK)  # 8 days of nothing, threshold 30
     assert dead_sources.find_dead(editions, TODAY, 7) == []
