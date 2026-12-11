@@ -9,9 +9,11 @@ pin them.
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import tomllib
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -296,3 +298,20 @@ def test_deploy_mentions_editions_so_migrate_layout_will_run():
     # scripts/migrate_layout.py (#301) refuses to migrate unless deploy.yml
     # contains "editions/".
     assert "editions/" in (WORKFLOW_DIR / "deploy.yml").read_text()
+
+
+@pytest.mark.parametrize(("age_days", "returncode"), [(1, 0), (5, 1), (None, 1)])
+def test_nightly_publish_freshness_fails_when_a_live_edition_is_stale(tmp_path, age_days, returncode):
+    steps = _load("nightly-compliance.yml")["jobs"]["publish-freshness"]["steps"]
+    step = next(s for s in steps if "run" in s)
+    config = tmp_path / "editions" / "agents" / "edition.yaml"
+    config.parent.mkdir(parents=True)
+    config.write_text("status: live\n")
+    if age_days is not None:
+        day = datetime.now(timezone.utc).date() - timedelta(days=age_days)
+        issues = tmp_path / "_content" / "editions" / "agents" / "issues"
+        issues.mkdir(parents=True)
+        (issues / f"{day.isoformat()}.md").write_text("issue")
+    env = {**os.environ, **step["env"]}
+    result = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], cwd=tmp_path, env=env)
+    assert result.returncode == returncode
