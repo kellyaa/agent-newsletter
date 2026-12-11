@@ -29,6 +29,14 @@ def _entry_props():
     return rank.RANKER_OUTPUT_SCHEMA["properties"]["rankings"]["items"]["properties"]
 
 
+def test_schema_closes_every_object_for_strict_structured_output():
+    # llm sends it with "strict": True, where an open object is rejected.
+    schema = rank.RANKER_OUTPUT_SCHEMA
+    entry = schema["properties"]["rankings"]["items"]
+    assert schema["additionalProperties"] is False
+    assert entry["additionalProperties"] is False
+
+
 def test_schema_score_range_matches_what_sanitize_accepts():
     score = _entry_props()["score"]
     assert (score["type"], score["minimum"], score["maximum"]) == ("integer", 0, 10)
