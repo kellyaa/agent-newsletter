@@ -249,18 +249,19 @@ If writing fails:
 
 ### Notifications
 
-- **On ranking failure (section):** Logged as a warning; pipeline continues. No notification.
+- **On an unusable ranker reply (`RuntimeError`, one section):** Logged as an error; the pipeline continues. No notification. HTTP failures (`openai.APIError`) instead fail the stage and notify.
 - **On writing failure (entire issue):** Logged as an error; pipeline aborts. You get a macOS/Linux notification.
 - **On all retries exhausted:** Error logged; run marked `failed at stage write`.
 
 ### Custom Monitoring
 
-To alert on specific patterns, query `run_attempts` in `state.db`:
+To alert on specific patterns, query `run_attempts`. Each edition has its own database:
 
-```sql
-SELECT date, stage, error_code FROM run_attempts
-WHERE outcome = 'failed' AND date >= datetime('now', '-7 days')
-ORDER BY date DESC;
+```bash
+sqlite3 -readonly .worktrees/content/editions/<slug>/state.db \
+  "SELECT date, attempt, failed_stage, exit_code FROM run_attempts
+   WHERE outcome = 'failed' AND date >= date('now', '-7 days')
+   ORDER BY date DESC, attempt DESC"
 ```
 
 ---
@@ -317,7 +318,7 @@ LLM_RESPONSE_FORMAT=json_object
    - If present: Content filtering bisected the batch; items may have moved to appendix. **Not an error.**
 2. Check rank log: `grep "ranker call failed" logs/<slug>/run-<date>.log`
    - If present: Ranker failed after retries; items unscored. Check endpoint status and re-run.
-3. Check featured count in the issue: `sqlite3 .worktrees/content/state.db "SELECT items_featured FROM runs WHERE date = '$(date +%Y-%m-%d)'"`
+3. Check featured count in the issue: `sqlite3 -readonly .worktrees/content/editions/<slug>/state.db "SELECT items_featured FROM runs WHERE date = '$(date +%Y-%m-%d)'"`
    - If 0: Writer may have failed silently. Check `run_attempts`.
 
 **The run failed at stage `write`:**
