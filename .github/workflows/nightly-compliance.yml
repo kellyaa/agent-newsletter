@@ -28,3 +28,41 @@ jobs:
 
       - name: Full test suite with coverage gate
         run: uv run --extra test pytest
+
+  publish-freshness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: content
+          path: _content
+
+      # A failed run on the self-hosted runner still pushes to content and
+      # deploys green, so this is the only red signal GitHub gets (#776).
+      - name: Fail if a live edition has stopped publishing
+        env:
+          MAX_AGE_DAYS: "2"
+        run: |
+          cutoff=$(date -u -d "${MAX_AGE_DAYS} days ago" +%F)
+          checked=0
+          stale=0
+          for config in editions/*/edition.yaml; do
+            grep -qE "^status:[[:space:]]*[\"']?live\b" "$config" || continue
+            slug=$(basename "$(dirname "$config")")
+            checked=$((checked + 1))
+            latest=$(find "_content/editions/$slug/issues" -name '????-??-??.md' -printf '%f\n' 2>/dev/null | sort | tail -n 1)
+            latest=${latest%.md}
+            if [[ -z "$latest" || "$latest" < "$cutoff" ]]; then
+              echo "::error::$slug: latest issue is ${latest:-missing}, older than $cutoff"
+              stale=1
+            else
+              echo "$slug: latest issue is $latest"
+            fi
+          done
+          if [[ "$checked" -eq 0 ]]; then
+            echo "::error::no live edition found to check"
+            exit 1
+          fi
+          exit "$stale"
