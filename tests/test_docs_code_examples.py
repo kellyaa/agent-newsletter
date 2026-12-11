@@ -140,6 +140,27 @@ def test_docs_cli_flags_exist():
     )
 
 
+_UV_RUN_SCRIPT = re.compile(r"uv run\s+scripts/([\w.-]+)")
+
+
+def test_docs_uv_run_only_python_scripts():
+    # `uv run scripts/x.mjs` execs the file as a plain command: it fails with
+    # "Permission denied" unless the file is executable (generate-issues.mjs is
+    # not), so the Node tools are documented as `node scripts/x.mjs` (#789).
+    bad = sorted({
+        f"{doc.relative_to(REPO_ROOT)}: scripts/{name}"
+        for doc in DOCS + [REPO_ROOT / p for p in ("README.md", "CONTRIBUTING.md", "SPEC.md")]
+        for name in _UV_RUN_SCRIPT.findall(doc.read_text())
+        if not name.endswith(".py")
+    })
+    assert not bad, f"docs `uv run` a non-Python script; use `node scripts/<x>.mjs` etc.: {bad}"
+
+
+def test_uv_run_detector_sees_non_python_scripts():
+    text = "uv run scripts/a.mjs --x\nuv run scripts/b.py\nnode scripts/c.mjs\n"
+    assert _UV_RUN_SCRIPT.findall(text) == ["a.mjs", "b.py"]
+
+
 @pytest.mark.parametrize("script,flag", [("backfill", "--apply-published"), ("new_edition", "--no-llm")])
 def test_flag_extractor_sees_real_flags(script, flag):
     assert flag in _script_flags(script)
