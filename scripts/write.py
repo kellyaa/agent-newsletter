@@ -34,7 +34,7 @@ from db import (
     load_featured_items,
     run_date,
 )
-from llm import ContentFilterError, call_llm, writer_config
+from llm import ContentFilterError, LLMEndpointError, call_llm, writer_config
 from llm_ids import alias_items, resolve_ids
 from models import (
     ISSUE_GLOB,
@@ -701,6 +701,11 @@ def main(today: str | None = None) -> int:
     conn = connect()
     try:
         write_issue(conn, today)
+    except LLMEndpointError:
+        # llm.call_llm already logged the one-line cause. Same exit code as
+        # rank, so run_attempts.exit_code names the cause, not NO_DATA (1).
+        log.error("write: failing; check LLM_BASE_URL, LLM_API_KEY and WRITER_MODEL on the pipeline host")
+        return ExitCode.LLM_ENDPOINT_ERROR
     finally:
         conn.close()
     return ExitCode.OK

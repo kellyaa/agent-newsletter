@@ -169,6 +169,49 @@ class TestWriteMainNormal:
         assert "My special theme" in content
 
 
+class TestWriteMainLLMEndpointError:
+    """An endpoint failure exits LLM_ENDPOINT_ERROR, as rank does, not NO_DATA (1)."""
+
+    def test_returns_llm_endpoint_error_and_writes_nothing(
+        self, db_path, issues_dir, prompt_file, monkeypatch, caplog
+    ):
+        import logging
+        import db as db_mod
+        import llm
+        from models import ExitCode
+        conn = db_mod.connect(db_path)
+        _insert_featured(conn, "feat1")
+        conn.close()
+        with patch("write.invoke_writer", side_effect=llm.LLMEndpointError("boom")):
+            with caplog.at_level(logging.ERROR):
+                result = _run_main(db_path, issues_dir, prompt_file, monkeypatch)
+        assert result == ExitCode.LLM_ENDPOINT_ERROR != 0
+        assert any("WRITER_MODEL" in r.getMessage() for r in caplog.records)
+        assert not list(issues_dir.glob("*.md"))
+        conn = db_mod.connect(db_path)
+        status = conn.execute("SELECT status FROM items WHERE id='feat1'").fetchone()[0]
+        conn.close()
+        assert status == "featured"
+
+    def test_follow_up_endpoint_error_fails_the_stage(
+        self, db_path, issues_dir, prompt_file, monkeypatch
+    ):
+        # The follow-up call only tolerates bad replies; an endpoint failure
+        # must fail the stage rather than demote the items it was asked for.
+        import db as db_mod
+        import llm
+        from models import ExitCode
+        conn = db_mod.connect(db_path)
+        _insert_featured(conn, "feat1")
+        _insert_featured(conn, "feat2")
+        conn.close()
+        first = {"theme": "t", "items": [{"id": "feat1", "summary": "s"}]}
+        with patch("write.invoke_writer", side_effect=[first, llm.LLMEndpointError("boom")]):
+            result = _run_main(db_path, issues_dir, prompt_file, monkeypatch)
+        assert result == ExitCode.LLM_ENDPOINT_ERROR
+        assert not list(issues_dir.glob("*.md"))
+
+
 class TestSaveWriterResponse:
     def test_main_saves_raw_response(self, db_path, issues_dir, prompt_file, monkeypatch):
         import json
