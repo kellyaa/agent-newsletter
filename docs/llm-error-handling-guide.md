@@ -139,11 +139,11 @@ ERROR rank: papers: ranker call failed for a batch of 87 items (llm failed after
 
 ### HTTP failures (`openai.APIError`)
 
-A timeout, 429, 5xx or other HTTP error is retried by the OpenAI SDK, then raised as `openai.APITimeoutError`, `RateLimitError`, `InternalServerError`, etc. None of these is a `RuntimeError`, so today:
+A timeout, 429, 5xx or other HTTP error is retried by the OpenAI SDK, then raised as `openai.APIStatusError` or `openai.APIConnectionError` (`APITimeoutError` is one of these). `call_llm` turns it into `llm.LLMEndpointError` at once, logging one line with the status, model and endpoint host (never the key or headers). `LLMEndpointError` is not a `RuntimeError`, so today:
 
 - `call_llm` does not retry it again;
-- `rank.rank_section` does **not** isolate it: the exception leaves `rank.py`, the rank stage fails, and the run is recorded `failed` at stage `rank` (unlike a bad reply, which only costs that section);
-- `write.py` fails the write stage the same way.
+- `rank.rank_section` does **not** isolate it: `rank.main` logs `rank: failing; check LLM_BASE_URL, LLM_API_KEY and RANKER_MODEL ...` and exits `6` (`ExitCode.LLM_ENDPOINT_ERROR`), and the run is recorded `failed` at stage `rank` (unlike a bad reply, which only costs that section);
+- `write.main` fails the write stage the same way: it logs `write: failing; check LLM_BASE_URL, LLM_API_KEY and WRITER_MODEL ...` and exits `6`, so `run_attempts.exit_code` is `6` at stage `write` too.
 
 Re-run with `./run.sh --failed` once the endpoint recovers. Whether rank should isolate HTTP errors per section like bad replies is still an open maintainer decision. #711 and #715 were both closed without one, so it is tracked under "Needs a maintainer decision" in [`ROADMAP.md`](../ROADMAP.md).
 
@@ -205,7 +205,7 @@ except RuntimeError as e:
 
 If the main writer call fails (a `RuntimeError` after both attempts, a `ContentFilterError`, or an HTTP error), the run **aborts**:
 
-`write.py` does not catch errors from the main writer call: the exception leaves `write.main`, the stage exits non-zero and the issue file is not written. (Only the follow-up call that asks for summaries the writer left out is wrapped; if it fails, the issue goes out without those items.)
+`write.py` does not recover from errors in the main writer call: the stage exits non-zero and the issue file is not written. An endpoint failure (`LLMEndpointError`, see above) exits `6` (`ExitCode.LLM_ENDPOINT_ERROR`); any other error leaves `write.main` as an exception. (Only the follow-up call that asks for summaries the writer left out is wrapped; if it fails with a bad reply, the issue goes out without those items, and if the endpoint fails, the stage fails with exit `6`.)
 
 Unlike ranking (which is per-section), **writing produces the entire issue**. If the writer fails, there is no fallback — the issue cannot be published without new prose.
 

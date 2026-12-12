@@ -53,6 +53,47 @@ def test_stage_main_returns_named_exit_codes(stage):
     assert offenders == [], f"{stage}.main() must return models.ExitCode.*: {offenders}"
 
 
+def _imports_from_llm(stage: str) -> set[str]:
+    tree = ast.parse((SCRIPTS / f"{stage}.py").read_text())
+    return {
+        a.name
+        for n in tree.body
+        if isinstance(n, ast.ImportFrom) and n.module == "llm"
+        for a in n.names
+    }
+
+
+@pytest.mark.parametrize("stage", STAGES)
+def test_llm_stage_maps_endpoint_error_to_its_exit_code(stage):
+    # Every stage that calls the LLM fails an endpoint error the same way
+    # (#796 for rank): main() catches llm.LLMEndpointError and returns
+    # ExitCode.LLM_ENDPOINT_ERROR, so run_attempts.exit_code names the cause
+    # instead of a traceback's 1 (NO_DATA).
+    if "call_llm" not in _imports_from_llm(stage):
+        pytest.skip(f"{stage} makes no LLM call")
+    tree = ast.parse((SCRIPTS / f"{stage}.py").read_text())
+    main = next(
+        n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main"
+    )
+    handlers = [
+        h
+        for h in ast.walk(main)
+        if isinstance(h, ast.ExceptHandler)
+        and isinstance(h.type, ast.Name)
+        and h.type.id == "LLMEndpointError"
+    ]
+    assert handlers, f"{stage}.main() must catch LLMEndpointError"
+    returns = {
+        ast.unparse(r.value)
+        for h in handlers
+        for r in ast.walk(h)
+        if isinstance(r, ast.Return) and r.value is not None
+    }
+    assert returns == {"ExitCode.LLM_ENDPOINT_ERROR"}, (
+        f"{stage}.main() must return ExitCode.LLM_ENDPOINT_ERROR on LLMEndpointError"
+    )
+
+
 def test_exit_code_values_are_stable():
     # run_attempts.exit_code stores these numbers; changing one changes what
     # existing rows mean.
