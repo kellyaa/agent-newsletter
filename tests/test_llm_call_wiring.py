@@ -169,3 +169,45 @@ def test_non_json_response_logs_only_the_first_2000_chars(caplog):
     assert "b" * 2000 in logged
     assert "b" * 2001 not in logged
     assert "TAILMARK" not in logged
+
+
+# ---- call_llm: endpoint errors fail fast with a readable log line ----------
+
+def _openai_errors():
+    import httpx
+    import openai
+    req = httpx.Request("POST", "https://llm.example.com/v1/chat/completions")
+    resp = httpx.Response(401, request=req, headers={"authorization": "Bearer sk-secret-123"})
+    return [
+        openai.AuthenticationError("bad key sk-secret-123", response=resp, body=None),
+        openai.APIConnectionError(request=req),
+    ]
+
+
+@pytest.mark.parametrize("idx,name,status", [(0, "AuthenticationError", "401"),
+                                             (1, "APIConnectionError", "none")])
+def test_endpoint_error_is_logged_and_raised_without_retry(monkeypatch, caplog, idx, name, status):
+    monkeypatch.setenv("LLM_BASE_URL", "https://llm.example.com/v1")
+    monkeypatch.setenv("LLM_API_KEY", "sk-secret-123")
+    client = MagicMock()
+    client.chat.completions.create.side_effect = _openai_errors()[idx]
+    with patch("llm._client", return_value=client), caplog.at_level(logging.ERROR, logger="llm"):
+        with pytest.raises(llm.LLMEndpointError):
+            call_llm("p", SCHEMA, "s", model="ranker-m", label="rank", max_attempts=3)
+    assert client.chat.completions.create.call_count == 1
+    lines = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(lines) == 1
+    assert name in lines[0] and f"status={status}" in lines[0]
+    assert "model=ranker-m" in lines[0] and "base_url_host=llm.example.com" in lines[0]
+    assert "sk-secret-123" not in lines[0]
+
+
+def test_endpoint_error_is_not_a_runtime_error():
+    assert not issubclass(llm.LLMEndpointError, RuntimeError)
+
+
+def test_base_url_host_defaults_and_tolerates_junk(monkeypatch):
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
+    assert llm._base_url_host() == "api.openai.com"
+    monkeypatch.setenv("LLM_BASE_URL", "not a url")
+    assert llm._base_url_host() == "?"

@@ -36,6 +36,9 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from urllib.parse import urlparse
+
+import openai
 from openai import OpenAI
 
 log = logging.getLogger("llm")
@@ -88,6 +91,22 @@ class ContentFilterError(Exception):
     same way. Callers that can split the batch and drop the offending item
     should catch this instead.
     """
+
+
+class LLMEndpointError(Exception):
+    """The OpenAI SDK raised an APIStatusError or APIConnectionError.
+
+    The cause is the host's credential, endpoint or model setting, which
+    retrying or falling back cannot fix. Deliberately not a RuntimeError, so
+    call_llm()'s retry loop and rank_section()'s unscored fallback let it
+    through; the stage must fail rather than publish an unranked issue.
+    The message never contains the API key or request headers.
+    """
+
+
+def _base_url_host() -> str:
+    url = os.environ.get("LLM_BASE_URL", "https://api.openai.com/v1")
+    return urlparse(url).hostname or "?"
 
 
 def _extra_headers() -> dict[str, str]:
@@ -359,7 +378,8 @@ def call_llm(
     handles the case where the API returned 200 OK but the content was
     unparseable (truncation, repetition loop). Default is 2 (one retry).
 
-    Raises RuntimeError if every attempt fails.
+    Raises RuntimeError if every attempt fails, and LLMEndpointError at once
+    (no retry) when the SDK reports an HTTP status error or connection failure.
     """
     client = _client()
     headers = _extra_headers()
@@ -392,6 +412,16 @@ def call_llm(
         except RuntimeError as e:
             last_err = e
             continue
+        except (openai.APIStatusError, openai.APIConnectionError) as e:
+            status = getattr(e, "status_code", None)
+            host = _base_url_host()
+            msg = (
+                f"{label}: LLM endpoint call failed: {type(e).__name__}"
+                f" status={status if status is not None else 'none'}"
+                f" model={model} base_url_host={host}"
+            )
+            log.error("%s", msg)
+            raise LLMEndpointError(msg) from None
 
     # All attempts exhausted.
     raise RuntimeError(

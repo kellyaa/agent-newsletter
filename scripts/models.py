@@ -288,6 +288,9 @@ class ExitCode(IntEnum):
     # publish: no featured and no appendix items, so the issue would be empty.
     # Also returned when write skipped the issue file for that reason.
     EMPTY_ISSUE = 5
+    # rank: the LLM endpoint rejected or could not be reached for the ranker
+    # call (bad credential, wrong URL or model, quota, connection failure).
+    LLM_ENDPOINT_ERROR = 6
 
 
 class AttemptOutcome(StrEnum):
