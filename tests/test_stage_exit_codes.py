@@ -63,6 +63,7 @@ def test_exit_code_values_are_stable():
         "BAD_CONFIG": 3,
         "ISSUE_TOO_SMALL": 4,
         "EMPTY_ISSUE": 5,
+        "LLM_ENDPOINT_ERROR": 6,
     }
 
 

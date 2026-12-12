@@ -387,3 +387,27 @@ class TestRankMainRetryAfterFailedRun:
         conn.close()
         assert sorted(sent) == ["i1", "i2"]  # n1 + stale, as aliases; "old" is not sent
         assert rows["old"] == "published"
+
+
+class TestRankMainEndpointError:
+    def test_endpoint_error_fails_the_stage_and_does_not_fall_back(
+        self, db_path, prompt_path, monkeypatch, caplog
+    ):
+        import logging
+        import db as db_mod
+        import llm
+        from models import ExitCode
+        conn = db_mod.connect(db_path)
+        _insert_candidate(conn, "n1", section="news")
+        conn.close()
+
+        with patch("rank.invoke_ranker", side_effect=llm.LLMEndpointError("boom")):
+            with caplog.at_level(logging.ERROR):
+                result = _run_main(db_path, prompt_path, monkeypatch)
+
+        assert result == ExitCode.LLM_ENDPOINT_ERROR != 0
+        assert any("LLM_BASE_URL" in r.getMessage() for r in caplog.records)
+        conn = db_mod.connect(db_path)
+        status = conn.execute("SELECT status FROM items WHERE id='n1'").fetchone()[0]
+        conn.close()
+        assert status == "candidate"

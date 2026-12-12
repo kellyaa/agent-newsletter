@@ -30,7 +30,7 @@ from db import (
     reset_unpublished_featured,
     run_date,
 )
-from llm import ContentFilterError, call_llm, ranker_config
+from llm import ContentFilterError, LLMEndpointError, call_llm, ranker_config
 from llm_ids import alias_items, resolve_ids
 from models import (
     SCORE_MAX,
@@ -529,7 +529,13 @@ def main(now: datetime | None = None) -> int:
         log.warning("no candidates to rank; exiting cleanly")
         return ExitCode.OK
 
-    decisions = score_candidates(candidates, rubric, ranked_path=ranked_path())
+    try:
+        decisions = score_candidates(candidates, rubric, ranked_path=ranked_path())
+    except LLMEndpointError:
+        # llm.call_llm already logged the one-line cause. Fail the stage:
+        # falling back to the appendix would publish an unranked issue.
+        log.error("rank: failing; check LLM_BASE_URL, LLM_API_KEY and RANKER_MODEL on the pipeline host")
+        return ExitCode.LLM_ENDPOINT_ERROR
 
     conn = connect()
     try:
