@@ -1,5 +1,6 @@
 ---
 import TagChip from "./TagChip.astro";
+import { issuePath, withBase } from "../scripts/routes";
 import { safeHref } from "../scripts/safe-href";
 import { SECTIONS, featuredCountKey, sectionCount, type FeaturedCountKey } from "../scripts/sections";
 
@@ -19,7 +20,6 @@ interface Props {
 }
 
 const { issues, months, currentMonth, edition } = Astro.props;
-const base = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 const DOW = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 const MON = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
@@ -47,7 +47,7 @@ function countsString(m: Record<FeaturedCountKey, number> & { items_appendix: nu
       {months.map((m) => (
         <li>
           <a
-            href={`${base}${m.href}`}
+            href={withBase(m.href)}
             class={`month-nav__item${m.key === currentMonth ? " month-nav__item--current" : ""}`}
             aria-current={m.key === currentMonth ? "page" : undefined}
           >
@@ -94,7 +94,7 @@ function countsString(m: Record<FeaturedCountKey, number> & { items_appendix: nu
                     </div>
                   )}
                 </div>
-                <a class="timeline__more" href={`${base}/${edition}/issues/${issue.data.date}/`}>Read issue →</a>
+                <a class="timeline__more" href={withBase(issuePath(edition, issue.data.date))}>Read issue →</a>
               </footer>
             </article>
           </li>

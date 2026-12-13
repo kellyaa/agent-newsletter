@@ -1,4 +1,6 @@
 ---
+import { withBase } from "../scripts/routes";
+
 // Pagefind UI loader. The `pagefind` directory is generated at build time by
 // `pagefind --site dist` (see package.json `build` script). It does not exist
 // during `astro dev`, so the search box renders but won't return results
@@ -11,8 +13,7 @@ interface Props {
   edition?: string;
 }
 const { edition } = Astro.props;
-const base = import.meta.env.BASE_URL || "/";
-const pagefindBase = base.endsWith("/") ? base : base + "/";
+const pagefindBase = withBase("/");
 ---
 <div id="search" class="pagefind-search"></div>
 

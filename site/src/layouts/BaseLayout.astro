@@ -1,6 +1,7 @@
 ---
 import "../styles/global.css";
 import { UMBRELLA_NAME, UMBRELLA_DESCRIPTION } from "../scripts/editions";
+import { editionPath, rssPath, searchPath, siteRoot, withBase } from "../scripts/routes";
 
 interface Props {
   title: string;
@@ -10,15 +11,13 @@ interface Props {
 }
 const { title, edition } = Astro.props;
 const description = Astro.props.description ?? edition?.tagline ?? UMBRELLA_DESCRIPTION;
-const baseUrl = import.meta.env.BASE_URL || "/";
-const trimmedBase = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
 const brandName = edition?.name ?? UMBRELLA_NAME;
 // Umbrella pages link to the site root exactly as the base was configured;
 // edition pages link to the edition front page.
-const homeHref = baseUrl;
-const brandHref = edition ? `${trimmedBase}/${edition.slug}/` : baseUrl;
-const searchUrl = edition ? `${trimmedBase}/${edition.slug}/search/` : undefined;
-const rssUrl = edition ? `${trimmedBase}/${edition.slug}/rss.xml` : undefined;
+const homeHref = siteRoot();
+const brandHref = edition ? withBase(editionPath(edition.slug)) : homeHref;
+const searchUrl = edition ? withBase(searchPath(edition.slug)) : undefined;
+const rssUrl = edition ? withBase(rssPath(edition.slug)) : undefined;
 ---
 <!doctype html>
 <html lang="en">

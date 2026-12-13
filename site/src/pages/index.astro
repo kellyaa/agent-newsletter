@@ -2,11 +2,10 @@
 import { getCollection } from "astro:content";
 import BaseLayout from "../layouts/BaseLayout.astro";
 import { loadRegistry, issuesFor, UMBRELLA_NAME, UMBRELLA_DESCRIPTION } from "../scripts/editions";
+import { editionPath, issuePath, rssPath, withBase } from "../scripts/routes";
 
 const registry = loadRegistry();
 const allIssues = await getCollection("issues");
-const baseUrl = import.meta.env.BASE_URL || "/";
-const base = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
 
 const cards = registry.listed.map((edition) => {
   const issues = issuesFor(allIssues, edition.slug).sort((a, b) =>
@@ -29,7 +28,7 @@ const cards = registry.listed.map((edition) => {
         {cards.map(({ edition, count, latest }) => (
           <li class="edition-card" data-edition={edition.slug}>
             <h2 class="edition-card__name">
-              <a href={`${base}/${edition.slug}/`}>{edition.name}</a>
+              <a href={withBase(editionPath(edition.slug))}>{edition.name}</a>
               {edition.status === "paused" && <span class="edition-card__status">paused</span>}
               {edition.status === "draft" && <span class="edition-card__status">draft</span>}
             </h2>
@@ -38,14 +37,14 @@ const cards = registry.listed.map((edition) => {
               <p class="edition-card__empty">First issue coming soon</p>
             ) : (
               <div class="edition-card__latest">
-                <a class="edition-card__date" href={`${base}/${edition.slug}/issues/${latest.data.date}/`}>{latest.data.date}</a>
+                <a class="edition-card__date" href={withBase(issuePath(edition.slug, latest.data.date))}>{latest.data.date}</a>
                 {latest.data.theme && <p class="edition-card__theme">{latest.data.theme}</p>}
               </div>
             )}
             <p class="edition-card__links">
               <span class="edition-card__count">{count} {count === 1 ? "issue" : "issues"}</span>
-              <a href={`${base}/${edition.slug}/`}>Archive</a>
-              <a href={`${base}/${edition.slug}/rss.xml`}>RSS</a>
+              <a href={withBase(editionPath(edition.slug))}>Archive</a>
+              <a href={withBase(rssPath(edition.slug))}>RSS</a>
             </p>
           </li>
         ))}
