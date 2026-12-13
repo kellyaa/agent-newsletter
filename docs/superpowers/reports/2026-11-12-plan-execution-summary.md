@@ -77,7 +77,7 @@
   - Proceed directly to Task 4
   
 - **Verification method**: Archived output from production newsletter runs (no new LLM calls needed)
-- **Report**: `THEME_VERIFICATION_REPORT.md` (detailed per-theme analysis)
+- **Report**: `docs/superpowers/reports/2026-11-13-theme-verification-report.md` (detailed per-theme analysis)
 
 ### Task 4: Ship ✅ READY
 - **Step 1**: Branch state ✅

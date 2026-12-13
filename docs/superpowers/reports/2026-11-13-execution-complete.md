@@ -87,8 +87,8 @@ Created 149-line helper tool for cold verification:
 
 **Created:**
 - `scripts/replay_writer.py` — 149-line replay verification helper
-- `THEME_VERIFICATION_REPORT.md` — Detailed per-theme analysis
-- `PLAN_EXECUTION_SUMMARY.md` — Updated with verification results
+- `docs/superpowers/reports/2026-11-13-theme-verification-report.md` — Detailed per-theme analysis
+- `docs/superpowers/reports/2026-11-12-plan-execution-summary.md` — Updated with verification results
 
 **Commits:**
 - `a823544` — writer: rewrite theme rubric as lede + territory (original execution)
@@ -129,13 +129,13 @@ None required. Plan is complete and deployed to production.
 
 ## Appendix: Verification Details
 
-See `THEME_VERIFICATION_REPORT.md` for:
+See `docs/superpowers/reports/2026-11-13-theme-verification-report.md` for:
 - Full theme text for each verification date
 - Per-criterion analysis with quoted evidence
 - Distinguishability assessment
 - Summary scoring table
 
-See `PLAN_EXECUTION_SUMMARY.md` for:
+See `docs/superpowers/reports/2026-11-12-plan-execution-summary.md` for:
 - Task-by-task execution status
 - Detailed commit history
 - Plan reference information
