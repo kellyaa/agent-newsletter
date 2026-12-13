@@ -149,7 +149,5 @@ export function issuesFor<T extends { id: string }>(issues: T[], slug: string): 
   return issues.filter((i) => editionOf(i) === slug);
 }
 
-/** Site-relative path (no BASE_URL) to something inside an edition. */
-export function editionPath(slug: string, rest = ""): string {
-  return `/${slug}/${rest}`;
-}
+// editionPath moved to routes.ts with the other URL builders; kept exported here.
+export { editionPath } from "./routes.ts";

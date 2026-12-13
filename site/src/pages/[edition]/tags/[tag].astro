@@ -11,6 +11,7 @@
  */
 import { getCollection } from "astro:content";
 import BaseLayout from "../../../layouts/BaseLayout.astro";
+import { issuePath, tagPath, withBase } from "../../../scripts/routes";
 import { isTagSlug } from "../../../scripts/tag-slug";
 import { safeHref } from "../../../scripts/safe-href";
 import { loadRegistry, issuesFor } from "../../../scripts/editions";
@@ -111,8 +112,6 @@ function excerpt(md: string, max = 160): string {
   if (text.length <= max) return text;
   return text.slice(0, max).replace(/\s+\S*$/, "") + "…";
 }
-const baseUrl = import.meta.env.BASE_URL || "/";
-const trimmedBase = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
 ---
 <BaseLayout
   title={`#${tag} — ${edition.name}`}
@@ -122,7 +121,7 @@ const trimmedBase = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
   <article>
     <header class="issue-header">
       <div class="issue-header__date">
-        <a href={`${trimmedBase}/${edition.slug}/tags/`}>tags</a> / {tag}
+        <a href={withBase(tagPath(edition.slug))}>tags</a> / {tag}
       </div>
       <h1 class="issue-header__title">#{tag}</h1>
       <p class="issue-header__theme">
@@ -138,7 +137,7 @@ const trimmedBase = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
             <a href={safeHref(item.url)} rel="noopener noreferrer external">{item.title}</a>
           </h3>
           <div class="tag-item__meta">
-            <a class="tag-item__date" href={`${trimmedBase}/${edition.slug}/issues/${item.date}/`}>
+            <a class="tag-item__date" href={withBase(issuePath(edition.slug, item.date))}>
               {item.date}
             </a>
             <span class="tag-item__section">{item.section}</span>
