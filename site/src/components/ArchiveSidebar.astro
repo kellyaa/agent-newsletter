@@ -1,12 +1,12 @@
 ---
 import type { ArchiveMonth } from "../scripts/months";
+import { withBase } from "../scripts/routes";
 
 interface Props {
   months: ArchiveMonth[];
 }
 
 const { months } = Astro.props;
-const base = import.meta.env.BASE_URL.replace(/\/$/, "");
 ---
 <aside class="archive-nav" aria-label="Issue archive">
   <h2 class="archive-nav__heading">Archive</h2>
@@ -20,7 +20,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "");
         {m.days.map((d) => (
           <li>
             <a
-              href={`${base}${d.href}`}
+              href={withBase(d.href)}
               class={`archive-nav__day${d.current ? " archive-nav__day--current" : ""}`}
               aria-current={d.current ? "page" : undefined}
             >

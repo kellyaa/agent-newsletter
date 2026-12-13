@@ -9,6 +9,7 @@
  */
 import { getCollection } from "astro:content";
 import BaseLayout from "../../../layouts/BaseLayout.astro";
+import { tagPath, withBase } from "../../../scripts/routes";
 import { isTagSlug } from "../../../scripts/tag-slug";
 import { loadRegistry, issuesFor } from "../../../scripts/editions";
 
@@ -34,9 +35,6 @@ for (const issue of issues) {
 }
 const tags = Array.from(counts.entries())
   .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-
-const baseUrl = import.meta.env.BASE_URL || "/";
-const trimmedBase = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
 ---
 <BaseLayout title={`Tags — ${edition.name}`} description="Browse featured items by tag." edition={edition}>
   <article>
@@ -55,7 +53,7 @@ const trimmedBase = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
       <ul class="tag-index">
         {tags.map(([tag, count]) => (
           <li class="tag-index__row">
-            <a class="tag-index__link" href={`${trimmedBase}/${edition.slug}/tags/${tag}/`}>
+            <a class="tag-index__link" href={withBase(tagPath(edition.slug, tag))}>
               <span class="tag-index__tag">{tag}</span>
               <span class="tag-index__count">{count}</span>
             </a>

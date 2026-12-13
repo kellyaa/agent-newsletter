@@ -1,3 +1,5 @@
+import { editionPath, issuePath, monthPath } from "./routes.ts";
+
 const MONTH_NAMES = [
   "Jan", "Feb", "Mar", "Apr", "May", "Jun",
   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -45,12 +47,12 @@ export function groupByMonth(issues: any[]): MonthBucket[] {
 export function buildMonthList(buckets: MonthBucket[], editionSlug?: string): MonthEntry[] {
   if (buckets.length === 0) return [];
   const latestKey = buckets[0].key;
-  const prefix = editionSlug ? `/${editionSlug}` : "";
+  const home = editionSlug ? editionPath(editionSlug) : "/";
   return buckets.map((b) => ({
     key: b.key,
     label: monthLabel(b.key),
     count: b.issues.length,
-    href: b.key === latestKey ? `${prefix}/` : `${prefix}/months/${b.key}/`,
+    href: b.key === latestKey ? home : monthPath(editionSlug, b.key),
   }));
 }
 
@@ -92,7 +94,7 @@ export function buildArchive(buckets: MonthBucket[], editionSlug: string, curren
     days: b.issues.map((i) => ({
       date: i.data.date,
       label: dayLabel(i.data.date),
-      href: `/${editionSlug}/issues/${i.data.date}/`,
+      href: issuePath(editionSlug, i.data.date),
       current: i.data.date === currentDate,
     })),
   }));

@@ -1,4 +1,5 @@
 import rss from "@astrojs/rss";
+import { issuePath, withBase } from "./routes.ts";
 import { safeHref } from "./safe-href";
 
 function escapeHtml(s) {
@@ -39,8 +40,6 @@ function renderItemContent(issue) {
 export function buildFeed(context, edition, issues) {
   const sorted = [...issues].sort((a, b) => (a.data.date < b.data.date ? 1 : -1));
 
-  const base = import.meta.env.BASE_URL.replace(/\/$/, "");
-
   return rss({
     title: edition.name,
     description: edition.tagline,
@@ -51,7 +50,7 @@ export function buildFeed(context, edition, issues) {
         : `Issue ${issue.data.date}`,
       description: issue.data.theme || `${edition.name} — ${issue.data.date}`,
       pubDate: new Date(`${issue.data.date}T12:00:00Z`),
-      link: `${base}/${edition.slug}/issues/${issue.data.date}/`,
+      link: withBase(issuePath(edition.slug, issue.data.date)),
       content: renderItemContent(issue),
     })),
     customData: `<language>en-us</language>`,
