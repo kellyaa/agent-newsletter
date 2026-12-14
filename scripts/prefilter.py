@@ -12,7 +12,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from candidates import PAPER_PRERANK_CAP, PAPERS_PRESCORED, bound_prerank_scorer, load_ranking_pool
+from candidates import PAPER_PRERANK_CAP, PAPERS_PRESCORED, load_ranking_pool
 import edition
 import logsetup
 import prompts
@@ -89,11 +89,6 @@ RUBRIC_HASH_KEY = MetaKey.RUBRIC_HASH  # key in the edition's state.db `meta` ta
 
 def _passes_keyword_gate(item: PrefilterItem) -> bool:
     return keyword_gate(item, edition.current().keyword_re())
-
-
-def _prerank_score(item: PrefilterItem, now: datetime) -> float:
-    """candidates.prerank_score bound to this edition's keyword gate."""
-    return bound_prerank_scorer(edition.current().keyword_re())(item, now)
 
 
 def _rubric_hash() -> str:

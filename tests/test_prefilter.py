@@ -156,9 +156,17 @@ def test_recency_unparseable_date_passes_through() -> None:
     assert _passes_recency(item, now) is True  # don't drop; let LLM judge
 
 
+def _edition_prerank_scorer():
+    """candidates.prerank_score bound to the edition's keyword gate, as
+    candidates.load_ranking_pool binds it for prefilter and rank."""
+    import edition
+    from candidates import bound_prerank_scorer
+    return bound_prerank_scorer(edition.current().keyword_re())
+
+
 def test_prerank_score_unparseable_date_defaults_age_zero() -> None:
-    """_prerank_score() returns a valid score when published_at is unparseable (line 177)."""
-    from prefilter import _prerank_score
+    """The edition-bound prerank score is valid when published_at is unparseable."""
+    _prerank_score = _edition_prerank_scorer()
     now = datetime(2026, 6, 27, 12, tzinfo=timezone.utc)
     item = {
         "published_at": "not-a-date",
@@ -172,8 +180,8 @@ def test_prerank_score_unparseable_date_defaults_age_zero() -> None:
 
 
 def test_prerank_score_naive_datetime_treated_as_utc() -> None:
-    """_prerank_score() handles naive datetimes by treating them as UTC (line 174)."""
-    from prefilter import _prerank_score
+    """The edition-bound prerank score treats naive datetimes as UTC."""
+    _prerank_score = _edition_prerank_scorer()
     now = datetime(2026, 6, 27, 12, tzinfo=timezone.utc)
     item = {
         "published_at": "2026-06-20T12:00:00",  # naive — no Z, no +00:00

@@ -9,7 +9,10 @@ the endpoint's timeout. It also ranked a different set of papers than the
 daily run would have.
 
 These tests pin the cap to one loader and fail if a caller wires it by hand
-again, or loads the ranking pool without it.
+again, or loads the ranking pool without it. They also fail if a script binds
+the pre-rank scorer itself: rank and prefilter each kept a private
+``bound_prerank_scorer(edition.current().keyword_re())`` wrapper that no code
+path used, so a test that the two agreed proved nothing about the pool.
 """
 from __future__ import annotations
 
@@ -26,6 +29,8 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 _CAP_KWARGS = {"prerank_cap", "prerank_scorer"}
 # Stages that load the candidate pool for ranking (or to describe it).
 _POOL_LOADERS = ("prefilter.py", "rank.py", "backfill.py")
+# Building the scorer is load_ranking_pool's job; nothing else calls these.
+_SCORER_BUILDERS = {"prerank_score", "bound_prerank_scorer"}
 
 
 def _calls(tree: ast.AST) -> list[ast.Call]:
@@ -52,6 +57,13 @@ def _cap_wiring(path: Path) -> list[str]:
     ]
 
 
+def _scorer_calls(path: Path) -> list[str]:
+    """``<line>: <name>`` for every call in *path* that builds or runs the pre-rank scorer."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    hits = [(c.lineno, name) for c in _calls(tree) if (name := _name(c)) in _SCORER_BUILDERS]
+    return [f"{line}: {name}" for line, name in sorted(hits)]
+
+
 def _main_calls(path: Path) -> set[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
     main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
@@ -65,6 +77,17 @@ def test_no_script_wires_the_prerank_cap_itself(path):
     assert not wired, (
         f"{path.name} passes {wired} itself; load the pool through "
         "candidates.load_ranking_pool so every caller gets the same cap"
+    )
+
+
+@pytest.mark.parametrize("path", sorted(p for p in SCRIPTS.glob("*.py") if p.name != "candidates.py"),
+                         ids=lambda p: p.name)
+def test_no_script_binds_the_prerank_scorer_itself(path):
+    calls = _scorer_calls(path)
+    assert not calls, (
+        f"{path.name} builds the pre-rank scorer itself ({calls}); "
+        "candidates.load_ranking_pool binds it to the edition's keyword gate, "
+        "so a stage-local scorer is a second ranking heuristic nothing checks"
     )
 
 
@@ -85,6 +108,17 @@ def test_guard_detects_a_regression(tmp_path):
     )
     assert _cap_wiring(p) == ["2: prerank_cap", "2: prerank_scorer"]
     assert "load_ranking_pool" not in _main_calls(p)
+
+
+def test_scorer_guard_detects_a_stage_local_scorer(tmp_path):
+    p = tmp_path / "x.py"
+    p.write_text(
+        "def _prerank_score(item, now):\n"
+        "    return bound_prerank_scorer(edition.current().keyword_re())(item, now)\n"
+        "def other(item, now, kw):\n"
+        "    return candidates.prerank_score(item, now, kw)\n"
+    )
+    assert _scorer_calls(p) == ["2: bound_prerank_scorer", "4: prerank_score"]
 
 
 # ---------- behaviour ----------
