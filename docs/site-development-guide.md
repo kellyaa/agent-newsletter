@@ -212,6 +212,7 @@ Consequences for development:
 
 - A bad issue file on `content` breaks the build for everyone. This is why the schema is strict, and why schema changes must stay backward compatible.
 - Commit `pnpm-lock.yaml` with dependency changes: CI installs with `--frozen-lockfile`.
+- pnpm settings (`overrides`, `onlyBuiltDependencies`, `auditConfig`) go in `site/pnpm-workspace.yaml`, never under `pnpm` in `package.json`: pnpm 11+ ignores that field, so a lockfile it writes (Dependabot's, for example) drops the overrides and the frozen install fails (`tests/test_site_pnpm_config.py` enforces this).
 - Workflow files are changed by maintainers, not in feature PRs.
 
 ## 10. Troubleshooting

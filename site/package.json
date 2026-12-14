@@ -18,21 +18,6 @@
     "marked": "^14.1.4",
     "yaml": "^2.9.1"
   },
-  "pnpm": {
-    "auditConfig": {
-      "ignoreGhsas": [
-        "GHSA-fc5q-39xc-vjpf"
-      ]
-    },
-    "onlyBuiltDependencies": [
-      "esbuild",
-      "sharp"
-    ],
-    "overrides": {
-      "css-what": ">=8.1.0",
-      "esbuild": ">=0.28.1"
-    }
-  },
   "devDependencies": {
     "pagefind": "^1.6.0"
   }
