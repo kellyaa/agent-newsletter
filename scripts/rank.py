@@ -16,7 +16,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from candidates import PAPER_PRERANK_CAP, PAPERS_PRESCORED, bound_prerank_scorer, load_ranking_pool
+from candidates import PAPER_PRERANK_CAP, PAPERS_PRESCORED, load_ranking_pool
 import edition
 import logsetup
 import prompts
@@ -450,11 +450,6 @@ def persist(conn, decisions: dict[str, RankDecision]) -> dict[str, int]:
         counts[d["status"]] = counts.get(d["status"], 0) + 1
     apply_rank_decisions(conn, rows)
     return counts
-
-
-def _prerank_scorer(item: dict, now) -> float:
-    """candidates.prerank_score bound to this edition's keyword gate."""
-    return bound_prerank_scorer(edition.current().keyword_re())(item, now)
 
 
 def main(now: datetime | None = None) -> int:

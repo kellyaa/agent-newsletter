@@ -1,4 +1,4 @@
-"""Tests for prefilter.py internals: _prerank_score, dedup helpers, rubric invalidation."""
+"""Tests for prefilter.py internals: the edition-bound prerank score, dedup helpers, rubric invalidation."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
@@ -7,13 +7,14 @@ import pytest
 from conftest import base_template
 from db import get_meta, set_meta
 
+import edition
+from candidates import bound_prerank_scorer
 from gates import (
     jaccard as _jaccard,
     normalize_title as _normalize_title,
     title_tokens as _title_tokens,
 )
 from prefilter import (
-    _prerank_score,
     _rubric_hash,
     _maybe_invalidate_papers_scores,
 )
@@ -82,8 +83,13 @@ class TestJaccard:
 
 
 # ---------------------------------------------------------------------------
-# _prerank_score
+# prerank score bound to the edition's keyword gate (as load_ranking_pool binds it)
 # ---------------------------------------------------------------------------
+
+
+def _prerank_score(item, now):
+    return bound_prerank_scorer(edition.current().keyword_re())(item, now)
+
 
 class TestPrerankScore:
     def _item(self, pub_offset_days=0, title="agent llm", raw_text=""):
