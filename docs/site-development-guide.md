@@ -44,7 +44,7 @@ site/
 │   │       ├── months/[yyyymm].astro      month archive
 │   │       └── tags/index.astro, [tag].astro
 │   ├── components/           AppendixSection, ArchiveSidebar, Callout, FeaturedItem, MonthView, ScoreBar, Search, TagChip
-│   ├── scripts/              editions.ts, months.ts, tag-slug.ts, safe-href.ts, feed.js (plain TS/JS, unit-testable)
+│   ├── scripts/              editions.ts, routes.ts, months.ts, tag-slug.ts, safe-href.ts, feed.js (plain TS/JS, unit-testable)
 │   └── styles/global.css     design tokens and base styles
 └── tests/                    *.test.ts plus seed-editions.ts
 ```
@@ -61,7 +61,7 @@ There is no `src/content/` directory in git. Issue files are generated and gitig
 
 **Components** are `.astro` files with a `Props` interface in the frontmatter fence and scoped `<style>`. They render to HTML at build time. There is no client framework; the only client script is the Pagefind loader.
 
-**Base path.** The site can be deployed under a sub-path. Build links from `import.meta.env.BASE_URL` (trim the trailing slash, as `TagChip.astro` and `ArchiveSidebar.astro` do), never a hard-coded `/`.
+**Base path.** The site can be deployed under a sub-path. Build every link through `src/scripts/routes.ts`: `editionPath`, `issuePath`, `tagPath`, `monthPath`, `searchPath` and `rssPath` return site-relative paths, and `withBase` (or `siteRoot` for the home link) adds the `BASE_URL` prefix. Those two are the only readers of `import.meta.env.BASE_URL`, and `routes.ts` is the only file that spells a route under `src/pages/[edition]/`, so a new edition page gets its path builder there. Never hard-code a `/`. `tests/test_site_routes_single_source.py` enforces this.
 
 ## 4. The content model
 
@@ -224,7 +224,7 @@ Consequences for development:
 | Schema error naming an issue file | read the Zod message: usual causes are a score outside 0-10, `url` not http(s), missing `metadata`, a `section` that is not papers, news or blogs |
 | Edition missing from the site | it is `status: draft`; use `SHOW_DRAFTS=1` locally |
 | Search empty in dev | expected; build and preview |
-| Links broken under a sub-path | a hard-coded `/`; use `import.meta.env.BASE_URL` |
+| Links broken under a sub-path | a hard-coded `/` or a hand-built path; use the `routes.ts` builders with `withBase` |
 | Tag chip not a link | the tag fails `isTagSlug` (lowercase letters, digits and hyphens only); this is intentional |
 | Stale or odd build state | delete `site/.astro` and `site/dist` and rebuild |
 
