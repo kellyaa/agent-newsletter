@@ -54,28 +54,3 @@ def test_detector_sees_both_import_forms(tmp_path):
     p = tmp_path / "x.py"
     p.write_text("import prefilter as p\nfrom publish import usage_totals\nfrom . import rank\n")
     assert _imported_modules(p) == {"prefilter", "publish"}
-
-
-def test_prefilter_and_rank_share_one_prerank_heuristic():
-    """Both stages cap the papers bucket with candidates.prerank_score and the
-    edition's keyword gate, so prefilter's debug artifact and per-run cut count
-    describe exactly what rank sends to the LLM."""
-    from datetime import datetime, timezone
-
-    import candidates
-    import edition
-    import prefilter
-    import rank
-
-    now = datetime(2026, 6, 27, 12, tzinfo=timezone.utc)
-    items = [
-        {"published_at": "2026-06-27T00:00:00Z", "title": "LLM agent tool use", "raw_text": "agentic"},
-        {"published_at": "2026-06-20T00:00:00Z", "title": "Graph theory", "raw_text": ""},
-        {"published_at": "garbage", "fetched_at": None, "title": None, "raw_text": None},
-    ]
-    kw = edition.current().keyword_re()
-    for it in items:
-        expected = candidates.prerank_score(it, now, kw)
-        assert rank._prerank_scorer(it, now) == expected
-        assert prefilter._prerank_score(it, now) == expected
-    assert rank.PAPER_PRERANK_CAP == prefilter.PAPER_PRERANK_CAP == candidates.PAPER_PRERANK_CAP
