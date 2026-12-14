@@ -46,6 +46,7 @@ site/
 │   │   └── BaseLayout.astro      # Common page template (nav, footer, meta)
 │   ├── scripts/                  # TypeScript modules (not Astro framework code)
 │   │   ├── editions.ts           # Edition registry (load, parse, list)
+│   │   ├── routes.ts             # Route path builders and the BASE_URL prefix (withBase)
 │   │   ├── tag-slug.ts           # Slugify tags for URL safety
 │   │   ├── safe-href.ts          # URL scheme validation (prevents data:// etc.)
 │   │   ├── months.ts             # Month bucketing, zero-filling
