@@ -1,0 +1,15 @@
+# pnpm settings for the site. They live here, not under "pnpm" in
+# package.json: pnpm 11+ (which Dependabot may use) ignores that field, drops
+# the overrides from pnpm-lock.yaml, and the CI install (pnpm 10,
+# --frozen-lockfile) then fails with ERR_PNPM_LOCKFILE_CONFIG_MISMATCH (#807).
+auditConfig:
+  ignoreGhsas:
+    - GHSA-fc5q-39xc-vjpf
+
+onlyBuiltDependencies:
+  - esbuild
+  - sharp
+
+overrides:
+  css-what: '>=8.1.0'
+  esbuild: '>=0.28.1'
