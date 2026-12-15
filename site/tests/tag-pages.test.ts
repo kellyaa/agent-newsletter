@@ -88,7 +88,7 @@ test("isTagSlug accepts vocabulary tags and rejects unsafe ones", () => {
   for (const ok of ["evals", "tool-use", "cost-latency", "multi-agent"]) {
     assert.equal(isTagSlug(ok), true, ok);
   }
-  for (const bad of ["", "a/b", "A", "x y", "<b>", "-lead", "../x", "a?b"]) {
+  for (const bad of ["", "a/b", "A", "x y", "<b>", "-lead", "trail-", "a--b", "../x", "a?b"]) {
     assert.equal(isTagSlug(bad), false, bad);
   }
 });

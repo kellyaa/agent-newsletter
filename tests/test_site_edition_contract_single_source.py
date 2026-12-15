@@ -14,6 +14,8 @@ site build. These tests pin:
 * ``order`` is checked with ``Number.isInteger``;
 * every field the site reads is a required edition.yaml key;
 * the site's ``LEGACY_EDITION`` equals ``models.LEGACY_EDITION``;
+* the site's tag-page rule (``TAG_SLUG`` in ``tag-slug.ts``) is
+  ``edition.TAG_RE``, the shape ``edition.load`` holds the tag vocabulary to;
 * no other site source re-declares ``SLUG_RE`` or the status list, or spells
   the legacy slug as a string literal.
 """
@@ -28,6 +30,7 @@ from models import LEGACY_EDITION, EditionStatus
 REPO = Path(__file__).resolve().parents[1]
 SITE_SRC = REPO / "site" / "src"
 EDITIONS_TS = SITE_SRC / "scripts" / "editions.ts"
+TAG_SLUG_TS = SITE_SRC / "scripts" / "tag-slug.ts"
 
 SAMPLE_SLUGS = [
     "agents", "engineering-with-ai", "ai-2", "a", "news-", "-news",
@@ -66,6 +69,22 @@ def test_slug_regex_accepts_and_rejects_the_same_slugs():
     site = _site_slug_re()
     for slug in SAMPLE_SLUGS:
         assert bool(site.fullmatch(slug)) == bool(edition.SLUG_RE.fullmatch(slug)), slug
+
+
+def _site_tag_re() -> re.Pattern[str]:
+    m = re.search(r"const TAG_SLUG = /\^(.*?)\$/;", TAG_SLUG_TS.read_text())
+    assert m, "TAG_SLUG (anchored /^...$/) not found in tag-slug.ts"
+    return re.compile(m.group(1))
+
+
+def test_tag_regex_matches_edition_tag_re():
+    assert _site_tag_re().pattern == edition.TAG_RE.pattern
+
+
+def test_tag_regex_accepts_and_rejects_the_same_tags():
+    site = _site_tag_re()
+    for tag in SAMPLE_SLUGS + ["tool-use", "cost-latency", "tool--use", "a/b"]:
+        assert bool(site.fullmatch(tag)) == bool(edition.TAG_RE.fullmatch(tag)), tag
 
 
 def test_order_must_be_an_integer():
