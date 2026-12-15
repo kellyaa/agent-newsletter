@@ -341,6 +341,18 @@ sqlite3 .worktrees/content/editions/agents/state.db \
   "SELECT date, outcome, failed_stage, exit_code FROM run_attempts WHERE outcome = 'failed' ORDER BY date DESC LIMIT 5;"
 ```
 
+`run_attempts.exit_code` is the exit status of the failed stage. The stage scripts return the `ExitCode` members in `scripts/models.py`:
+
+| Code | Name | Meaning |
+|------|------|---------|
+| 0 | `OK` | The stage finished. |
+| 1 | `NO_DATA` | fetch: every source failed, so nothing was fetched. Also what Python exits with on an uncaught exception, so a `1` at `rank` or `write` with no `llm_calls` recorded means the stage crashed: read the stage's traceback in `logs/<slug>/run-<date>.log`. |
+| 2 | `MISSING_INPUT` | A file the stage needs is missing: a prompt, or the issue file `publish` expects from `write`. |
+| 3 | `BAD_CONFIG` | fetch: `sources.yaml` is unusable (missing, invalid YAML, top level not a mapping). |
+| 4 | `ISSUE_TOO_SMALL` | publish: the issue file is below `MIN_FILE_SIZE_BYTES`. |
+| 5 | `EMPTY_ISSUE` | publish: no featured and no appendix items, so the issue would be empty. |
+| 6 | `LLM_ENDPOINT_ERROR` | rank or write: the LLM endpoint rejected or could not be reached (credential, URL, model, quota, connection). See [llm-error-handling-guide.md](llm-error-handling-guide.md). |
+
 ---
 
 ## Recovery Strategies
