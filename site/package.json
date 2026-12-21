@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@astrojs/rss": "^4.0.20",
-    "astro": "^7.4.14",
+    "astro": "^7.5.2",
     "isomorphic-dompurify": "^2.36.0",
     "marked": "^14.1.4",
     "yaml": "^2.9.1"
